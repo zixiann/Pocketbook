@@ -134,6 +134,10 @@ input[type=datetime-local].in{min-height:48px}
 .chart-wrap svg{width:100%;height:auto;display:block}
 .ax{font-size:10px;fill:var(--muted)}
 .sortrow{display:flex;align-items:center;gap:10px;margin:16px 4px 0}.sortrow .seg{padding:3px}.sortrow .seg button{padding:5px 12px;font-size:13px}.sortrow .link{margin-left:auto}
+.acwrap{position:relative}
+.acbox{position:absolute;left:0;right:0;bottom:calc(100% + 6px);background:var(--card);border:1px solid var(--line);border-radius:14px;box-shadow:0 8px 24px rgba(46,42,37,.14);padding:4px;z-index:5;max-height:260px;overflow-y:auto}
+.acitem{display:flex;align-items:center;gap:10px;width:100%;border:0;background:none;text-align:left;padding:10px 12px;border-radius:10px;font-size:15.5px;color:var(--text)}
+.acitem:active{background:var(--accent-bg)}.acitem b{color:var(--accent-d);font-weight:700}.ace{font-size:16px;width:20px;text-align:center;flex:none}
 .balcard{display:flex;justify-content:space-between;align-items:center}
 .balcard .v{font-size:19px;font-weight:700}
 </style>
@@ -356,8 +360,16 @@ function openTx(t){const act=accList().filter(a=>!a.archived);
   F=t?{...t,amountStr:String(t.amount)}:{id:null,type:'expense',amountStr:'',categoryId:null,sub:'',accountId:last&&!last.archived?last.id:act[0].id,toAccountId:'',date:localISO(new Date()),note:'',desc:''};
   openSheet(head(t?'Edit transaction':'Add transaction')+'<div class="body"></div>','txsheet');drawTx();
   if(!t){const a=$('#f-amt');a&&a.focus()}}
-function noteSuggestions(){const seen=new Set();for(const t of S.txns){if(t.note&&(F.type==='transfer'||t.categoryId===F.categoryId))seen.add(t.note);if(seen.size>=40)break}
-  return[...seen].map(n=>`<option value="${esc(n)}">`).join('')}
+function noteIndex(){const m=new Map();for(const t of S.txns){if(t.type!==F.type||!t.note)continue;const k=t.note.trim().toLowerCase();if(!k)continue;
+    let e=m.get(k);if(!e){e={text:t.note.trim(),n:0,cat:t.categoryId,sub:t.sub||''};m.set(k,e)}e.n++}return[...m.values()]}
+function noteMatches(q){q=q.trim().toLowerCase();if(!q)return[];const out=[];
+  for(const e of noteIndex()){const k=e.text.toLowerCase();if(k===q)continue;const i=k.indexOf(q);if(i<0)continue;
+    const rank=i===0?0:/[^\p{L}\p{N}]/u.test(k[i-1])?1:2;out.push({...e,i,rank})}
+  return out.sort((a,b)=>a.rank-b.rank||b.n-a.n).slice(0,6)}
+function drawNoteAC(){const box=$('#note-ac'),inp=$('.txsheet [data-in=note]');if(!box||!inp)return;const q=inp.value,L=document.activeElement===inp?noteMatches(q):[];
+  if(!L.length){box.hidden=true;box.innerHTML='';return}
+  box.innerHTML=L.map(e=>{const a=e.text,i=e.i,n=q.trim().length;const c=e.cat&&catById(e.cat);
+    return`<button type="button" class="acitem" data-act="acpick" data-v="${esc(a)}">${c?`<span class="ace">${c.emoji}</span>`:''}<span>${esc(a.slice(0,i))}<b>${esc(a.slice(i,i+n))}</b>${esc(a.slice(i+n))}</span></button>`}).join('');box.hidden=false}
 function drawTx(){const b=$('.txsheet .body');if(!b)return;const cats=S.categories.filter(c=>c.type===F.type&&(!c.hidden||c.id===F.categoryId));const c=catById(F.categoryId);
   const accs=accList().filter(a=>!a.archived||a.id===F.accountId||a.id===F.toAccountId);
   const opts=(sel,ph)=>(ph?`<option value="">${ph}</option>`:'')+accs.map(a=>`<option value="${a.id}" ${a.id===sel?'selected':''}>${a.emoji} ${esc(a.name)}</option>`).join('');
@@ -368,7 +380,7 @@ function drawTx(){const b=$('.txsheet .body');if(!b)return;const cats=S.categori
    ${c?`<label class="f">Subcategory <span class="opt">(optional)</span></label><div class="chips">${c.subs.map(s=>`<button class="chip ${F.sub===s?'on':''}" data-act="fsub" data-v="${esc(s)}">${esc(s)}</button>`).join('')}<button class="chip add" data-act="fsubadd">＋ New</button></div>`:''}
    <label class="f">Account</label><select class="in" data-in="accountId">${opts(F.accountId)}</select>`}
   <label class="f">Date and time</label><input class="in" type="datetime-local" data-in="date" value="${esc(F.date)}">
-  <label class="f">Note</label><input class="in" data-in="note" list="notes-dl" placeholder="${F.type==='income'?'Freelance work':F.type==='transfer'?'Top up':'Burger King'}" value="${esc(F.note)}" autocomplete="off"><datalist id="notes-dl">${noteSuggestions()}</datalist>
+  <label class="f">Note</label><div class="acwrap"><div id="note-ac" class="acbox" hidden></div><input class="in" data-in="note" spellcheck="false" enterkeyhint="done" placeholder="${F.type==='income'?'Freelance work':F.type==='transfer'?'Top up':'Burger King'}" value="${esc(F.note)}" autocomplete="off"></div>
   <label class="f">Description <span class="opt">(optional)</span></label><textarea class="in" rows="2" data-in="desc">${esc(F.desc)}</textarea>
   <div class="err" id="f-err"></div>
   <button class="btn" data-act="fsave">${F.id?'Save changes':'Save'}</button>
@@ -585,6 +597,9 @@ const A={
   fsub:el=>{F.sub=F.sub===el.dataset.v?'':el.dataset.v;drawTx()},
   fsubadd:()=>{const c=catById(F.categoryId);if(!c)return;const n=(prompt(`New subcategory for ${c.name}`)||'').trim();if(!n)return;
     if(!c.subs.includes(n)){c.subs.push(n);save('categories')}F.sub=n;drawTx()},
+  acpick:el=>{const v=el.dataset.v,ni=$('.txsheet [data-in=note]');if(ni){ni.value=v;ni.blur()}F.note=v;const e=noteIndex().find(x=>x.text===v);
+    if(F.type!=='transfer'&&!F.categoryId&&e&&catById(e.cat)){F.categoryId=e.cat;F.sub=e.sub;const st=$('.txsheet .panel').scrollTop;drawTx();$('.txsheet .panel').scrollTop=st}
+    else{const i=$('.txsheet [data-in=note]');if(i)i.value=v;const b=$('#note-ac');if(b){b.hidden=true;b.innerHTML=''}}},
   fsave:saveTx,
   fdel:()=>{if(!confirm('Delete this transaction?'))return;S.txns=S.txns.filter(t=>t.id!==F.id);save('txns');closeAll();render();toast('Deleted')},
   accsort:el=>{const v=el.dataset.v;if(v==='custom'&&!S.settings.accCustom){S.accounts=[...S.accounts].sort(alpha);S.settings.accCustom=true}S.settings.accSort=v==='custom'?'custom':'alpha';save('accounts','settings');render()},
@@ -624,11 +639,14 @@ const A={
 };
 document.addEventListener('click',e=>{const el=e.target.closest('[data-act]');if(!el||el.disabled)return;const f=A[el.dataset.act];if(f){e.preventDefault();f(el,e)}});
 const onField=e=>{const el=e.target;
-  if(el.dataset.in&&F){F[el.dataset.in]=el.value;if(el.dataset.in==='amountStr'){const v=el.value.replace(/[^0-9.]/g,'').replace(/(\..*)\./g,'$1').replace(/^(\d*\.\d{0,2}).*$/,'$1');if(v!==el.value)el.value=v;F.amountStr=v}}
+  if(el.dataset.in&&F){F[el.dataset.in]=el.value;if(el.dataset.in==='note'&&e.type==='input')drawNoteAC();if(el.dataset.in==='amountStr'){const v=el.value.replace(/[^0-9.]/g,'').replace(/(\..*)\./g,'$1').replace(/^(\d*\.\d{0,2}).*$/,'$1');if(v!==el.value)el.value=v;F.amountStr=v}}
   else if(el.dataset.set){S.settings[el.dataset.set]=el.value.trim();clearTimeout(onField._t);onField._t=setTimeout(()=>{save('settings');render()},300)}
   else if(el.dataset.imp&&IMP){IMP.map[el.dataset.imp]=el.value}
   else if(el.id==='q'){UI.q=el.value;$('#txlist').innerHTML=txListHTML()}
   else if(el.id==='a-type'&&e.type==='change'){const em=$('#a-emoji');if(Object.values(ACC_TYPES).some(t=>t.emoji===em.value))em.value=ACC_TYPES[el.value].emoji}};
+document.addEventListener('focusin',e=>{if(e.target.matches&&e.target.matches('.txsheet [data-in=note]'))drawNoteAC()});
+document.addEventListener('focusout',e=>{if(e.target.matches&&e.target.matches('.txsheet [data-in=note]'))setTimeout(()=>{const b=$('#note-ac');if(b&&document.activeElement!==e.target){b.hidden=true;b.innerHTML=''}},180)});
+document.addEventListener('pointerdown',e=>{if(e.target.closest('.acitem'))e.preventDefault()});
 document.addEventListener('input',onField);document.addEventListener('change',onField);
 
 /* ---------- start ---------- */
