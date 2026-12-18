@@ -133,6 +133,7 @@ input[type=datetime-local].in{min-height:48px}
 #toast.show{opacity:1;transform:translate(-50%,0)}
 .chart-wrap svg{width:100%;height:auto;display:block}
 .ax{font-size:10px;fill:var(--muted)}
+.sortrow{display:flex;align-items:center;gap:10px;margin:16px 4px 0}.sortrow .seg{padding:3px}.sortrow .seg button{padding:5px 12px;font-size:13px}.sortrow .link{margin-left:auto}
 .balcard{display:flex;justify-content:space-between;align-items:center}
 .balcard .v{font-size:19px;font-weight:700}
 </style>
@@ -208,6 +209,10 @@ function seedCategories(){return[
 /* ---------- lookups & maths ---------- */
 const catById=id=>S.categories.find(c=>c.id===id);
 const accById=id=>S.accounts.find(a=>a.id===id);
+const alpha=(a,b)=>a.name.localeCompare(b.name,undefined,{sensitivity:'base',numeric:true});
+const TYPE_ORDER=['bank','cash','card','ewallet','savings','investment','other'];
+const accList=()=>{const pos=new Map(S.accounts.map((a,i)=>[a.id,i])),ti=a=>{const i=TYPE_ORDER.indexOf(a.type);return i<0?99:i};
+  return[...S.accounts].sort((a,b)=>ti(a)-ti(b)||(S.settings.accSort==='custom'?pos.get(a.id)-pos.get(b.id):alpha(a,b)))};
 const sortTx=()=>S.txns.sort((a,b)=>a.date<b.date?1:a.date>b.date?-1:(b.created||0)-(a.created||0));
 const monthTx=mk=>S.txns.filter(t=>t.date.startsWith(mk));
 function totals(L){let e=0,i=0;for(const t of L){if(t.type==='expense')e+=t.amount;else if(t.type==='income')i+=t.amount}return{e:round2(e),i:round2(i)}}
@@ -315,13 +320,14 @@ function vStats(){const mk=UI.stMonth,L=monthTx(mk),T=totals(L),cmp=compareMonth
    :`<div class="empty">No ${type==='expense'?'spending':'income'} this month.</div>`}</div>
   <div class="card"><div class="card-h"><h3>Daily spending</h3><span class="pill">${MON[+mk.slice(5)-1]}</span></div>${lineChart(daily,mk)}</div>
   <div class="card"><div class="card-h"><h3>Spending, last 6 months</h3></div>${barChart(six)}</div>`}
-function vAcc(){const bal=balances(),act=S.accounts.filter(a=>!a.archived),arch=S.accounts.filter(a=>a.archived);
+function vAcc(){const bal=balances(),L=accList(),act=L.filter(a=>!a.archived),arch=L.filter(a=>a.archived);
   const total=round2(act.reduce((s,a)=>s+(bal[a.id]||0),0));
   const row=a=>`<button class="lrow" data-act="accview" data-id="${a.id}"><span class="ic sm" style="background:#FFF0D6">${a.emoji}</span><span>${esc(a.name)}<small>${ACC_TYPES[a.type]?.label||'Other'}</small></span><b class="${bal[a.id]<0?'neg':''}">${money(bal[a.id]||0)}</b></button>`;
   let groups='';for(const k of Object.keys(ACC_TYPES)){const g=act.filter(a=>a.type===k);if(!g.length)continue;
     groups+=`<div class="dh"><span>${ACC_TYPES[k].label}</span><span>${money(g.reduce((s,a)=>s+(bal[a.id]||0),0))}</span></div><div class="card list">${g.map(row).join('')}</div>`}
   return`<div class="top"><h1>Accounts</h1><button class="iconbtn" data-act="settings" aria-label="Settings">⚙️</button></div>
   <div class="card"><div class="sub">Total balance</div><div class="big ${total<0?'neg':''}">${money(total)}</div><div class="sub">Across ${act.length} active account${act.length===1?'':'s'}</div></div>
+  ${S.accounts.length>1?`<div class="sortrow"><span class="sub">Order</span><div class="seg sm"><button class="${S.settings.accSort==='custom'?'':'on'}" data-act="accsort" data-v="alpha">A–Z</button><button class="${S.settings.accSort==='custom'?'on':''}" data-act="accsort" data-v="custom">Custom</button></div><button class="link" data-act="accarrange">Arrange</button></div>`:''}
   ${groups||'<div class="empty">No accounts yet.</div>'}
   <button class="btn ghost" data-act="accnew">＋ Add account</button>
   ${arch.length?`<div class="dh"><span>Archived</span><span></span></div><div class="card list">${arch.map(row).join('')}</div>`:''}
@@ -344,7 +350,7 @@ const head=t=>`<div class="ph"><h2>${t}</h2><button class="x" data-act="close" a
 
 /* ---------- add / edit transaction ---------- */
 let F=null;
-function openTx(t){const act=S.accounts.filter(a=>!a.archived);
+function openTx(t){const act=accList().filter(a=>!a.archived);
   if(!act.length){toast('Add an account first');return openAccEdit(null)}
   const last=accById(S.settings.lastAccount);
   F=t?{...t,amountStr:String(t.amount)}:{id:null,type:'expense',amountStr:'',categoryId:null,sub:'',accountId:last&&!last.archived?last.id:act[0].id,toAccountId:'',date:localISO(new Date()),note:'',desc:''};
@@ -353,7 +359,7 @@ function openTx(t){const act=S.accounts.filter(a=>!a.archived);
 function noteSuggestions(){const seen=new Set();for(const t of S.txns){if(t.note&&(F.type==='transfer'||t.categoryId===F.categoryId))seen.add(t.note);if(seen.size>=40)break}
   return[...seen].map(n=>`<option value="${esc(n)}">`).join('')}
 function drawTx(){const b=$('.txsheet .body');if(!b)return;const cats=S.categories.filter(c=>c.type===F.type&&(!c.hidden||c.id===F.categoryId));const c=catById(F.categoryId);
-  const accs=S.accounts.filter(a=>!a.archived||a.id===F.accountId||a.id===F.toAccountId);
+  const accs=accList().filter(a=>!a.archived||a.id===F.accountId||a.id===F.toAccountId);
   const opts=(sel,ph)=>(ph?`<option value="">${ph}</option>`:'')+accs.map(a=>`<option value="${a.id}" ${a.id===sel?'selected':''}>${a.emoji} ${esc(a.name)}</option>`).join('');
   b.innerHTML=`<div class="seg">${['expense','income','transfer'].map(k=>`<button class="${F.type===k?'on '+k:''}" data-act="ftype" data-v="${k}">${LBL[k]}</button>`).join('')}</div>
   <div class="amtwrap ${F.type}"><span>$</span><input id="f-amt" data-in="amountStr" inputmode="decimal" placeholder="0.00" value="${esc(F.amountStr)}" autocomplete="off" aria-label="Amount"></div>
@@ -407,6 +413,12 @@ function removeAccount(id,moveTo){const name=accById(id)?.name||'Account';let mo
   else{const before=S.txns.length;S.txns=S.txns.filter(t=>t.accountId!==id&&t.toAccountId!==id);removed=before-S.txns.length}
   S.accounts=S.accounts.filter(a=>a.id!==id);if(S.settings.lastAccount===id)delete S.settings.lastAccount;if(UI.fAcc===id)UI.fAcc='';
   save();closeAll();render();toast(moveTo?`${name} deleted. Transactions moved.`:`${name} deleted`)}
+function openArrange(){openSheet(head('Arrange accounts')+'<div class="body"></div>','arrsheet');drawArrange()}
+function drawArrange(){const b=$('.arrsheet .body');if(!b)return;const L=accList();let h='';
+  const groups=[...Object.keys(ACC_TYPES).map(k=>({l:ACC_TYPES[k].label,f:a=>!a.archived&&a.type===k})),{l:'Archived',f:a=>a.archived}];
+  for(const g of groups){const G=L.filter(g.f);if(!G.length)continue;
+    h+=`<div class="sec">${g.l}</div><div class="card list">${G.map((a,i)=>`<div class="lrow"><span class="ic sm" style="background:#FFF0D6">${a.emoji}</span><span>${esc(a.name)}</span><button class="mini" data-act="accmove" data-d="-1" data-id="${a.id}" ${i===0?'disabled':''} aria-label="Move up">↑</button><button class="mini" data-act="accmove" data-d="1" data-id="${a.id}" ${i===G.length-1?'disabled':''} aria-label="Move down">↓</button></div>`).join('')}</div>`}
+  b.innerHTML=`<p class="hint" style="margin:0 2px">${S.settings.accSort==='custom'?'This is your custom order.':'Moving an account switches to a custom order.'} Accounts stay grouped by type. Tap A–Z on the Accounts tab anytime to go back to alphabetical.</p>${h}<button class="btn" data-act="close">Done</button>`}
 /* ---------- categories ---------- */
 function openCats(){openSheet(head('Categories')+'<div class="body"></div>','catsheet');drawCats()}
 function drawCats(){const b=$('.catsheet .body');if(!b)return;const L=S.categories.filter(c=>c.type===UI.catType);
@@ -558,7 +570,7 @@ const A={
   search:()=>{UI.searching=!UI.searching;if(!UI.searching)UI.q='';render();if(UI.searching)$('#q')?.focus()},
   txtype:el=>{UI.txType=el.dataset.v;render()},
   clearfilter:()=>{UI.fAcc='';UI.fCat='';render()},
-  txfilter:()=>{const cats=S.categories;openSheet(head('Filter')+`<label class="f" style="margin-top:0">Account</label><select class="in" id="fa"><option value="">All accounts</option>${S.accounts.map(a=>`<option value="${a.id}" ${a.id===UI.fAcc?'selected':''}>${a.emoji} ${esc(a.name)}${a.archived?' (archived)':''}</option>`).join('')}</select>
+  txfilter:()=>{const cats=S.categories;openSheet(head('Filter')+`<label class="f" style="margin-top:0">Account</label><select class="in" id="fa"><option value="">All accounts</option>${accList().map(a=>`<option value="${a.id}" ${a.id===UI.fAcc?'selected':''}>${a.emoji} ${esc(a.name)}${a.archived?' (archived)':''}</option>`).join('')}</select>
     <label class="f">Category</label><select class="in" id="fc"><option value="">All categories</option><optgroup label="Expense">${cats.filter(c=>c.type==='expense').map(c=>`<option value="${c.id}" ${c.id===UI.fCat?'selected':''}>${c.emoji} ${esc(c.name)}</option>`).join('')}</optgroup><optgroup label="Income">${cats.filter(c=>c.type==='income').map(c=>`<option value="${c.id}" ${c.id===UI.fCat?'selected':''}>${c.emoji} ${esc(c.name)}</option>`).join('')}</optgroup></select>
     <button class="btn" data-act="applyfilter">Apply</button><button class="btn ghost" data-act="resetfilter" style="margin-top:10px">Clear filters</button>`)},
   applyfilter:()=>{UI.fAcc=$('#fa').value;UI.fCat=$('#fc').value;closeSheet();render()},
@@ -575,11 +587,18 @@ const A={
     if(!c.subs.includes(n)){c.subs.push(n);save('categories')}F.sub=n;drawTx()},
   fsave:saveTx,
   fdel:()=>{if(!confirm('Delete this transaction?'))return;S.txns=S.txns.filter(t=>t.id!==F.id);save('txns');closeAll();render();toast('Deleted')},
+  accsort:el=>{const v=el.dataset.v;if(v==='custom'&&!S.settings.accCustom){S.accounts=[...S.accounts].sort(alpha);S.settings.accCustom=true}S.settings.accSort=v==='custom'?'custom':'alpha';save('accounts','settings');render()},
+  accarrange:openArrange,
+  accmove:el=>{if(S.settings.accSort!=='custom'){S.accounts=[...S.accounts].sort(alpha);S.settings.accSort='custom';S.settings.accCustom=true}
+    const a=accById(el.dataset.id),same=x=>x.archived===a.archived&&(a.archived||x.type===a.type);
+    const idx=S.accounts.map((x,i)=>same(x)?i:-1).filter(i=>i>=0),p=idx.indexOf(S.accounts.indexOf(a)),q=p+(+el.dataset.d);
+    if(q<0||q>=idx.length)return;const i=idx[p],j=idx[q];[S.accounts[i],S.accounts[j]]=[S.accounts[j],S.accounts[i]];
+    save('accounts','settings');drawArrange();render()},
   accview:el=>openAccView(el.dataset.id), accnew:()=>openAccEdit(null), accedit:el=>openAccEdit(el.dataset.id), accsave:saveAcc,
   accseeall:el=>{UI.fAcc=el.dataset.id;UI.fCat='';UI.tab='tx';closeAll();render();scrollTo(0,0)},
   accdel:el=>{const id=el.dataset.id,a=accById(id),n=S.txns.filter(t=>t.accountId===id||t.toAccountId===id).length;
     if(!n){if(!confirm(`Delete ${a.name}?`))return;removeAccount(id,null);return}
-    const others=S.accounts.filter(x=>x.id!==id);
+    const others=accList().filter(x=>x.id!==id);
     openSheet(head('Delete account')+`<div class="accdelform" data-id="${id}"><p class="sub" style="margin:0 2px;line-height:1.5"><b style="color:var(--text)">${esc(a.name)}</b> has ${n} transaction${n===1?'':'s'}. What should happen to ${n===1?'it':'them'}?</p>
     ${others.length?`<div class="sec">Keep the transactions</div><div class="card"><label class="f" style="margin-top:0">Move them to</label><select class="in" id="d-to">${others.map(x=>`<option value="${x.id}">${x.emoji} ${esc(x.name)}${x.archived?' (archived)':''}</option>`).join('')}</select>
     <button class="btn" data-act="accdelmove">Move and delete account</button></div>`:''}
