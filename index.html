@@ -437,20 +437,30 @@ function drawCats(){const b=$('.catsheet .body');if(!b)return;const L=S.categori
   b.innerHTML=`<div class="seg"><button class="${UI.catType==='expense'?'on':''}" data-act="cattype" data-v="expense">Expense</button><button class="${UI.catType==='income'?'on':''}" data-act="cattype" data-v="income">Income</button></div>
   <div class="card list">${L.map((c,i)=>`<div class="lrow"><span class="ic sm" style="background:${c.color}55">${c.emoji}</span><button class="grow" data-act="catedit" data-id="${c.id}"><b style="font-weight:650">${esc(c.name)}</b>${c.hidden?' <span class="sub">(hidden)</span>':''}<small>${c.subs.length?esc(c.subs.join(', ')):'No subcategories'}</small></button><button class="mini" data-act="catmove" data-d="-1" data-id="${c.id}" ${i===0?'disabled':''} aria-label="Move up">↑</button><button class="mini" data-act="catmove" data-d="1" data-id="${c.id}" ${i===L.length-1?'disabled':''} aria-label="Move down">↓</button></div>`).join('')}</div>
   <button class="btn ghost" data-act="catnew">＋ Add ${UI.catType} category</button>`}
-function openCatEdit(id){const c=id?catById(id):{type:UI.catType,name:'',emoji:'🏷️',color:PALETTE[S.categories.length%PALETTE.length],subs:[],hidden:false};
+let CE=null;
+function openCatEdit(id){const c=id?catById(id):{type:UI.catType,name:'',emoji:'🏷️',color:PALETTE[S.categories.length%PALETTE.length],subs:[],hidden:false};CE={id,subs:[...c.subs],renames:[]};
   openSheet(head(id?'Edit category':'New category')+`<div class="catform" data-id="${id||''}" data-type="${c.type}" data-color="${c.color}">
   <div class="row-e"><input class="in emoji" id="c-emoji" value="${esc(c.emoji)}" aria-label="Icon"><input class="in" id="c-name" value="${esc(c.name)}" placeholder="Category name" aria-label="Category name"></div>
   <label class="f">Colour</label><div class="swatches">${PALETTE.map(p=>`<button class="sw ${p===c.color?'on':''}" style="background:${p}" data-act="csw" data-v="${p}" aria-label="Colour ${p}"></button>`).join('')}</div>
-  <label class="f">Subcategories <span class="opt">(one per line)</span></label><textarea class="in" id="c-subs" rows="5">${esc(c.subs.join('\n'))}</textarea>
+  <label class="f">Subcategories</label><div class="card list" id="c-subs" style="margin-top:0"></div>
+  <div class="row-e" style="margin-top:8px"><input class="in" id="c-newsub" placeholder="New subcategory" autocomplete="off" enterkeyhint="done"><button class="btn sm" style="width:auto;padding:0 18px" data-act="subadd">Add</button></div>
   <label class="tog"><input type="checkbox" id="c-hidden" ${c.hidden?'checked':''}> Hide from the add screen</label>
   <div class="err" id="c-err"></div><button class="btn" data-act="catsave">Save</button>
-  ${id?`<button class="btn danger" data-act="catdel" data-id="${id}">Delete category</button>`:''}</div>`)}
+  ${id?`<button class="btn danger" data-act="catdel" data-id="${id}">Delete category</button>`:''}</div>`);drawSubs()}
+function subCounts(){const m=new Map();if(!CE.id)return m;for(const t of S.txns)if(t.categoryId===CE.id&&t.sub)m.set(t.sub,(m.get(t.sub)||0)+1);
+  for(const r of CE.renames)if(r.apply&&m.has(r.from)){m.set(r.to,(m.get(r.to)||0)+m.get(r.from));m.delete(r.from)}return m}
+function drawSubs(){const box=$$('#c-subs').pop();if(!box)return;const n=subCounts();
+  box.innerHTML=CE.subs.length?CE.subs.map((s,i)=>`<div class="lrow"><span>${esc(s)}<small>${n.get(s)?`${n.get(s)} transaction${n.get(s)===1?'':'s'}`:'Not used yet'}</small></span>
+   <button class="mini" data-act="submove" data-i="${i}" data-d="-1" ${i===0?'disabled':''} aria-label="Move up">↑</button><button class="mini" data-act="submove" data-i="${i}" data-d="1" ${i===CE.subs.length-1?'disabled':''} aria-label="Move down">↓</button>
+   <button class="mini" data-act="subren" data-i="${i}" aria-label="Rename">✏️</button><button class="mini" data-act="subdel" data-i="${i}" aria-label="Remove">✕</button></div>`).join('')
+   :'<div class="empty" style="padding:14px">No subcategories yet.</div>'}
 function saveCat(){const f=$$('.catform').pop(),id=f.dataset.id,name=$('#c-name',f).value.trim();
   if(!name){$('#c-err',f).textContent='Give the category a name.';return}
-  const subs=[...new Set($('#c-subs',f).value.split('\n').map(s=>s.trim()).filter(Boolean))];
+  const subs=[...new Set(CE.subs)];
   const data={name,emoji:$('#c-emoji',f).value.trim()||'🏷️',color:f.dataset.color,subs,hidden:$('#c-hidden',f).checked};
-  if(id)Object.assign(catById(id),data);else S.categories.push({id:uid(),type:f.dataset.type,...data});
-  save('categories');closeSheet();drawCats();render();toast('Category saved')}
+  let changed=0;if(id){Object.assign(catById(id),data);for(const r of CE.renames)if(r.apply)for(const t of S.txns)if(t.categoryId===id&&t.sub===r.from){t.sub=r.to;changed++}}
+  else S.categories.push({id:uid(),type:f.dataset.type,...data});
+  save('categories','txns');if(changed)setTimeout(()=>toast(`Updated ${changed} past transaction${changed===1?'':'s'}`),250);closeSheet();drawCats();render();toast('Category saved')}
 
 /* ---------- files: backup, restore, CSV ---------- */
 function pickFile(accept){return new Promise(res=>{const i=document.createElement('input');i.type='file';i.accept=accept;i.style.display='none';
@@ -600,6 +610,14 @@ const A={
   acpick:el=>{const v=el.dataset.v,ni=$('.txsheet [data-in=note]');if(ni){ni.value=v;ni.blur()}F.note=v;const e=noteIndex().find(x=>x.text===v);
     if(F.type!=='transfer'&&!F.categoryId&&e&&catById(e.cat)){F.categoryId=e.cat;F.sub=e.sub;const st=$('.txsheet .panel').scrollTop;drawTx();$('.txsheet .panel').scrollTop=st}
     else{const i=$('.txsheet [data-in=note]');if(i)i.value=v;const b=$('#note-ac');if(b){b.hidden=true;b.innerHTML=''}}},
+  subadd:()=>{const i=$$('#c-newsub').pop(),v=i.value.trim();if(!v)return;if(CE.subs.some(s=>s.toLowerCase()===v.toLowerCase())){toast('That subcategory already exists');return}CE.subs.push(v);i.value='';drawSubs()},
+  submove:el=>{const i=+el.dataset.i,j=i+(+el.dataset.d);if(j<0||j>=CE.subs.length)return;[CE.subs[i],CE.subs[j]]=[CE.subs[j],CE.subs[i]];drawSubs()},
+  subren:el=>{const i=+el.dataset.i,from=CE.subs[i],to=(prompt(`Rename “${from}” to:`,from)||'').trim();if(!to||to===from)return;
+    const n=subCounts().get(from)||0;let apply=false;if(n)apply=confirm(`Also rename “${from}” to “${to}” in ${n} past transaction${n===1?'':'s'}?\n\nOK = update them too\nCancel = only rename it for new entries`);
+    const dup=CE.subs.findIndex((s,k)=>k!==i&&s.toLowerCase()===to.toLowerCase());if(dup>=0){CE.subs.splice(i,1)}else CE.subs[i]=to;
+    CE.renames.push({from,to:dup>=0?CE.subs[dup>i?dup-1:dup]:to,apply});drawSubs()},
+  subdel:el=>{const i=+el.dataset.i,s=CE.subs[i],n=subCounts().get(s)||0;
+    if(n&&!confirm(`${n} past transaction${n===1?'':'s'} use “${s}”. They’ll keep that label, but it won’t show as an option when adding. Remove it?`))return;CE.subs.splice(i,1);drawSubs()},
   fsave:saveTx,
   fdel:()=>{if(!confirm('Delete this transaction?'))return;S.txns=S.txns.filter(t=>t.id!==F.id);save('txns');closeAll();render();toast('Deleted')},
   accsort:el=>{const v=el.dataset.v;if(v==='custom'&&!S.settings.accCustom){S.accounts=[...S.accounts].sort(alpha);S.settings.accCustom=true}S.settings.accSort=v==='custom'?'custom':'alpha';save('accounts','settings');render()},
@@ -647,6 +665,7 @@ const onField=e=>{const el=e.target;
 document.addEventListener('focusin',e=>{if(e.target.matches&&e.target.matches('.txsheet [data-in=note]'))drawNoteAC()});
 document.addEventListener('focusout',e=>{if(e.target.matches&&e.target.matches('.txsheet [data-in=note]'))setTimeout(()=>{const b=$('#note-ac');if(b&&document.activeElement!==e.target){b.hidden=true;b.innerHTML=''}},180)});
 document.addEventListener('pointerdown',e=>{if(e.target.closest('.acitem'))e.preventDefault()});
+document.addEventListener('keydown',e=>{if(e.key==='Enter'&&e.target.id==='c-newsub'){e.preventDefault();A.subadd()}});
 document.addEventListener('input',onField);document.addEventListener('change',onField);
 
 /* ---------- start ---------- */
