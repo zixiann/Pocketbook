@@ -42,6 +42,7 @@ h1{font-size:27px;font-weight:700;margin:6px 0 2px;letter-spacing:-.4px}
 .tx .m{flex:1;min-width:0}.t1{font-weight:650;font-size:15px}.t2{font-size:13px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .tx .r{text-align:right;flex:none}.amt{font-weight:700;font-size:15px}.amt.expense{color:var(--exp)}.amt.income{color:var(--inc)}.amt.transfer{color:var(--xfer)}
 .dh{display:flex;justify-content:space-between;font-size:13.5px;font-weight:650;color:var(--muted);margin:18px 4px -6px}
+.dt{display:flex;gap:6px}.dt span{min-width:86px;text-align:right}.dt .zero{color:#C9BDAF}
 .empty{color:var(--muted);text-align:center;padding:22px 8px;font-size:14px}
 .ov-wrap{display:flex;gap:14px;align-items:center}
 .legend{flex:1;min-width:0}
@@ -240,8 +241,8 @@ function txRow(t,ctx){const a=accById(t.accountId);let icon,bg,name,sub,sign,cls
   return`<button class="tx" data-act="txedit" data-id="${t.id}"><span class="ic" style="background:${bg}">${icon}</span><span class="m"><div class="t1">${esc(name)}</div><div class="t2">${esc(sub)}</div></span><span class="r"><div class="amt ${cls}">${sign}${esc(money(t.amount))}</div><div class="t2">${time12(t.date)}</div></span></button>`}
 function grouped(L,ctx){if(!L.length)return'';let out='',i=0;
   while(i<L.length){const d=L[i].date.slice(0,10);const g=[];while(i<L.length&&L[i].date.slice(0,10)===d)g.push(L[i++]);
-    const spent=g.reduce((s,t)=>s+(t.type==='expense'?t.amount:0),0);
-    out+=`<div class="dh"><span>${dayLabel(d)}</span><span>${spent?'-'+money(spent):''}</span></div><div class="card list">${g.map(t=>txRow(t,ctx)).join('')}</div>`}
+    const inc=g.reduce((s,t)=>s+(t.type==='income'?t.amount:0),0),exp=g.reduce((s,t)=>s+(t.type==='expense'?t.amount:0),0);
+    out+=`<div class="dh"><span>${dayLabel(d)}</span><span class="dt"><span class="${inc?'pos':'zero'}">${money(inc)}</span><span class="${exp?'neg':'zero'}">${money(exp)}</span></span></div><div class="card list">${g.map(t=>txRow(t,ctx)).join('')}</div>`}
   return out}
 const monthNav=w=>{const m=w==='tx'?UI.txMonth:UI.stMonth;return`<div class="mnav"><button data-act="mprev" data-w="${w}" aria-label="Previous month">‹</button><b>${monthLabel(m)}</b><button data-act="mnext" data-w="${w}" aria-label="Next month">›</button></div>`};
 
