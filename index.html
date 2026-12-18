@@ -390,7 +390,7 @@ function openAccEdit(id){const a=id?accById(id):{name:'',emoji:'🏦',type:'bank
   <label class="f">Type</label><select class="in" id="a-type">${Object.entries(ACC_TYPES).map(([k,v])=>`<option value="${k}" ${k===a.type?'selected':''}>${v.emoji} ${v.label}</option>`).join('')}</select>
   <label class="f">${id?'Current balance':'Starting balance'}</label><input class="in" id="a-bal" inputmode="decimal" value="${id?bal.toFixed(2):''}" placeholder="0.00">
   <p class="hint">For a credit card, enter what you owe as a negative number, e.g. -250.${id?' Changing this adjusts the starting balance, not your transactions.':''}</p>
-  ${id?`<label class="tog"><input type="checkbox" id="a-arch" ${a.archived?'checked':''}> Archive this account (hides it but keeps its history)</label>`:''}
+  ${id?`<label class="tog"><input type="checkbox" id="a-arch" ${a.archived?'checked':''}> Archive this account (hides it but keeps its history). Or delete it below.</label>`:''}
   <div class="err" id="a-err"></div><button class="btn" data-act="accsave">Save</button>
   ${id?`<button class="btn danger" data-act="accdel" data-id="${id}">Delete account</button>`:''}</div>`)}
 function saveAcc(){const f=$$('.accform').pop(),id=f.dataset.id,name=$('#a-name',f).value.trim();
@@ -401,6 +401,12 @@ function saveAcc(){const f=$$('.accform').pop(),id=f.dataset.id,name=$('#a-name'
   else S.accounts.push({id:uid(),name,emoji,type,opening:entered,archived:false});
   S.settings.onboarded=true;save('accounts','settings');closeAll();render();toast('Account saved')}
 
+function removeAccount(id,moveTo){const name=accById(id)?.name||'Account';let moved=0,removed=0;
+  if(moveTo){S.txns=S.txns.filter(t=>{if(t.accountId===id)t.accountId=moveTo;if(t.toAccountId===id)t.toAccountId=moveTo;
+      if(t.type==='transfer'&&t.accountId===t.toAccountId){removed++;return false}if(t.accountId===moveTo||t.toAccountId===moveTo)moved++;return true})}
+  else{const before=S.txns.length;S.txns=S.txns.filter(t=>t.accountId!==id&&t.toAccountId!==id);removed=before-S.txns.length}
+  S.accounts=S.accounts.filter(a=>a.id!==id);if(S.settings.lastAccount===id)delete S.settings.lastAccount;if(UI.fAcc===id)UI.fAcc='';
+  save();closeAll();render();toast(moveTo?`${name} deleted. Transactions moved.`:`${name} deleted`)}
 /* ---------- categories ---------- */
 function openCats(){openSheet(head('Categories')+'<div class="body"></div>','catsheet');drawCats()}
 function drawCats(){const b=$('.catsheet .body');if(!b)return;const L=S.categories.filter(c=>c.type===UI.catType);
@@ -571,9 +577,18 @@ const A={
   fdel:()=>{if(!confirm('Delete this transaction?'))return;S.txns=S.txns.filter(t=>t.id!==F.id);save('txns');closeAll();render();toast('Deleted')},
   accview:el=>openAccView(el.dataset.id), accnew:()=>openAccEdit(null), accedit:el=>openAccEdit(el.dataset.id), accsave:saveAcc,
   accseeall:el=>{UI.fAcc=el.dataset.id;UI.fCat='';UI.tab='tx';closeAll();render();scrollTo(0,0)},
-  accdel:el=>{const id=el.dataset.id,n=S.txns.filter(t=>t.accountId===id||t.toAccountId===id).length;
-    if(n)return alert(`This account has ${n} transactions. Archive it instead to hide it and keep your history.`);
-    if(!confirm('Delete this account?'))return;S.accounts=S.accounts.filter(a=>a.id!==id);save('accounts');closeAll();render();toast('Account deleted')},
+  accdel:el=>{const id=el.dataset.id,a=accById(id),n=S.txns.filter(t=>t.accountId===id||t.toAccountId===id).length;
+    if(!n){if(!confirm(`Delete ${a.name}?`))return;removeAccount(id,null);return}
+    const others=S.accounts.filter(x=>x.id!==id);
+    openSheet(head('Delete account')+`<div class="accdelform" data-id="${id}"><p class="sub" style="margin:0 2px;line-height:1.5"><b style="color:var(--text)">${esc(a.name)}</b> has ${n} transaction${n===1?'':'s'}. What should happen to ${n===1?'it':'them'}?</p>
+    ${others.length?`<div class="sec">Keep the transactions</div><div class="card"><label class="f" style="margin-top:0">Move them to</label><select class="in" id="d-to">${others.map(x=>`<option value="${x.id}">${x.emoji} ${esc(x.name)}${x.archived?' (archived)':''}</option>`).join('')}</select>
+    <button class="btn" data-act="accdelmove">Move and delete account</button></div>`:''}
+    <div class="sec">Remove everything</div><div class="card"><p class="hint" style="margin:0">This permanently deletes the account and all ${n} of its transactions, including transfers to or from it. Your spending totals for those months will change.</p>
+    <button class="btn danger" data-act="accdelall">Delete account and ${n} transaction${n===1?'':'s'}</button></div>
+    <button class="btn ghost" data-act="close">Cancel</button></div>`)},
+  accdelmove:()=>{const f=$$('.accdelform').pop(),id=f.dataset.id,to=$('#d-to',f).value;removeAccount(id,to)},
+  accdelall:()=>{const f=$$('.accdelform').pop(),id=f.dataset.id,a=accById(id);
+    if(!confirm(`Permanently delete ${a.name} and all its transactions? This can’t be undone unless you have a backup.`))return;removeAccount(id,null)},
   cats:openCats, cattype:el=>{UI.catType=el.dataset.v;drawCats()}, catnew:()=>openCatEdit(null), catedit:el=>openCatEdit(el.dataset.id), catsave:saveCat,
   catmove:el=>{const c=catById(el.dataset.id),d=+el.dataset.d,idx=S.categories.map((x,i)=>x.type===c.type?i:-1).filter(i=>i>=0),p=idx.indexOf(S.categories.indexOf(c)),q=p+d;
     if(q<0||q>=idx.length)return;const a=idx[p],b=idx[q];[S.categories[a],S.categories[b]]=[S.categories[b],S.categories[a]];save('categories');drawCats()},
