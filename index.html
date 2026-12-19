@@ -166,7 +166,7 @@ input[type=datetime-local].in{min-height:48px}
 <div id="toast" role="status"></div>
 <script>
 'use strict';
-const APP_VERSION='21';
+const APP_VERSION='22';
 /* ---------- helpers ---------- */
 const $=(s,r=document)=>r.querySelector(s), $$=(s,r=document)=>[...r.querySelectorAll(s)];
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -287,7 +287,7 @@ function vHome(){const mk=curMonth(),L=monthTx(mk),T=totals(L),cmp=compareMonth(
   const cats=byCategory(L),parts=catSlices(cats);
   const arrow=cmp.pct==null?'':cmp.pct>0?` <span class="neg">▲ ${Math.round(cmp.pct)}%</span>`:` <span class="pos">▼ ${Math.round(-cmp.pct)}%</span>`;
   return`<div class="top"><div><h1>${S.settings.name?`Hi, ${esc(S.settings.name)}!`:'Hi there!'} 👋</h1><div class="sub">Let’s manage your money</div></div><button class="iconbtn" data-act="settings" aria-label="Settings">⚙️</button></div>
-  ${banners()}${recurHomeCard()}
+  ${banners()}${recurHomeCard()}${checkinHomeCard()}
   <div class="row2"><div class="stat exp"><div class="l">Expenses</div><div class="v">${money(T.e)}</div><div class="s">This month${arrow}</div></div>
   <div class="stat inc"><div class="l">Income</div><div class="v">${money(T.i)}</div><div class="s">This month</div></div></div>
   ${budgetHomeCard()}
@@ -352,7 +352,7 @@ function vAcc(){const bal=balances(),L=accList(),act=L.filter(a=>!a.archived),ar
   let groups='';for(const k of Object.keys(ACC_TYPES)){const g=act.filter(a=>a.type===k);if(!g.length)continue;
     groups+=`<div class="dh"><span>${ACC_TYPES[k].label}</span><span>${money(g.reduce((s,a)=>s+(bal[a.id]||0),0))}</span></div><div class="card list">${g.map(row).join('')}</div>`}
   return`<div class="top"><h1>Accounts</h1><button class="iconbtn" data-act="settings" aria-label="Settings">⚙️</button></div>
-  <div class="card"><div class="sub">Total balance</div><div class="big ${total<0?'neg':''}">${money(total)}</div><div class="sub">Across ${act.length} active account${act.length===1?'':'s'}</div></div>
+  <div class="card"><div class="sub">Total balance</div><div class="big ${total<0?'neg':''}">${money(total)}</div><div class="sub">Across ${act.length} active account${act.length===1?'':'s'}</div>${act.length?`<button class="btn ghost sm" style="margin-top:12px" data-act="ckopen">🧾 Check balances${CK().last?` · last ${relDays(CK().last)}`:''}</button>`:''}</div>
   ${S.accounts.length>1?`<div class="sortrow"><span class="sub">Order</span><div class="seg sm"><button class="${S.settings.accSort==='custom'?'':'on'}" data-act="accsort" data-v="alpha">A–Z</button><button class="${S.settings.accSort==='custom'?'on':''}" data-act="accsort" data-v="custom">Custom</button></div><button class="link" data-act="accarrange">Arrange</button></div>`:''}
   ${groups||'<div class="empty">No accounts yet.</div>'}
   <button class="btn ghost" data-act="accnew">＋ Add account</button>
@@ -363,7 +363,7 @@ function vAcc(){const bal=balances(),L=accList(),act=L.filter(a=>!a.archived),ar
    <button class="lrow" data-act="cats"><span class="ic sm" style="background:#FDECEA">🏷️</span><span>Categories</span><i>›</i></button></div>`}
 function render(){$('#view').innerHTML=({home:vHome,tx:vTx,stats:vStats,acc:vAcc,wish:vWish,budget:vBudget,recur:vRecur,fav:vFav})[UI.tab]();
   $$('.tab').forEach(b=>b.classList.toggle('on',b.dataset.tab===(['wish','budget','recur','fav'].includes(UI.tab)?'home':UI.tab)));
-  const wt=$('.tab[data-tab=home]'),n=wishDue()+recDue();let d=$('.tdot',wt);if(n){if(!d){d=document.createElement('span');d.className='tdot';wt.appendChild(d)}d.textContent=n}else if(d)d.remove()}
+  const wt=$('.tab[data-tab=home]'),n=wishDue()+recDue()+(ckDue()?1:0);let d=$('.tdot',wt);if(n){if(!d){d=document.createElement('span');d.className='tdot';wt.appendChild(d)}d.textContent=n}else if(d)d.remove()}
 
 /* ---------- sheets ---------- */
 function openSheet(html,cls=''){const ov=document.createElement('div');ov.className='ov '+cls;
@@ -423,17 +423,19 @@ function saveTx(){const err=m=>{$('#f-err').textContent=m};
   else if(!catById(F.categoryId))return err('Choose a category.');
   const t={id:F.id||uid(),type:F.type,amount:amt,date:F.date||localISO(new Date()),accountId:F.accountId,note:F.note.trim(),desc:F.desc.trim(),created:F.created||Date.now()};
   if(F.batch)t.batch=F.batch;if(F.recur)t.recur=F.recur;
+  const ciBack=F.ciReturn;
   if(F.favId&&!F.id){const fv=favById(F.favId);if(fv)favUsed(fv)}
   let rmsg='';if(F.recurId){const r=recById(F.recurId);t.recur=F.recurId;if(r){recHandled(r,F.recurDate);rmsg='Added'}}
   if(F.type==='transfer')t.toAccountId=F.toAccountId;else{t.categoryId=F.categoryId;t.sub=F.sub||''}
   const i=S.txns.findIndex(x=>x.id===t.id);if(i>=0)S.txns[i]=t;else S.txns.push(t);
   let wmsg='';if(F.wishId){const w=wishById(F.wishId);if(w){w.status='bought';w.decidedAt=Date.now();w.txId=t.id;w.paid=amt;wmsg='Bought and added. I’ll ask in 30 days if you’re glad.'}}
   let bmsg='';if(t.type==='expense'&&t.date.startsWith(curMonth())){const cb=catBudget(t.categoryId,t.sub);if(cb)bmsg=cb.left<0?`${cb.name} is ${money(-cb.left)} over budget this month`:`${cb.name}: ${money(cb.left)} left this month`}
-  sortTx();S.settings.lastAccount=F.accountId;save('txns','settings','wish','recur','fav');closeAll();render();toast(wmsg||bmsg||rmsg||(F.id?'Saved':'Added'))}
+  sortTx();S.settings.lastAccount=F.accountId;save('txns','settings','wish','recur','fav');closeAll();render();toast(wmsg||bmsg||rmsg||(F.id?'Saved':'Added'));if(ciBack)setTimeout(()=>{openCheckin(null,true);ckCompare()},300)}
 
 /* ---------- accounts ---------- */
 function openAccView(id){const a=accById(id);if(!a)return;const bal=balances()[id]||0;const L=S.txns.filter(t=>t.accountId===id||t.toAccountId===id);
   openSheet(head(`${a.emoji} ${esc(a.name)}`)+`<div class="card" style="margin-top:0"><div class="sub">Balance</div><div class="big ${bal<0?'neg':''}">${money(bal)}</div><div class="sub">${ACC_TYPES[a.type]?.label||'Other'}${a.archived?' · Archived':''} · ${L.length} transaction${L.length===1?'':'s'}</div></div>
+  <button class="btn ghost sm" style="margin:0 0 12px" data-act="ckone" data-id="${id}">🧾 Check balance · ${esc(ckLine(a))}</button>
   <div class="row2"><button class="btn ghost sm" data-act="accedit" data-id="${id}">Edit account</button><button class="btn ghost sm" data-act="accseeall" data-id="${id}">See all</button></div>
   ${L.length?grouped(L.slice(0,40),id):'<div class="empty">No transactions in this account yet.</div>'}`)}
 function openAccEdit(id){const a=id?accById(id):{name:'',emoji:'🏦',type:'bank',opening:0,archived:false};const bal=id?(balances()[id]||0):0;
@@ -649,7 +651,7 @@ function doCSV(){if(!S.txns.length)return toast('No transactions to export');
   shareOrDownload(new Blob(['\ufeff'+rows.map(r=>r.map(q).join(',')).join('\n')],{type:'text/csv'}),`Pocketbook transactions ${localISO(new Date()).slice(0,10)}.csv`)}
 function openSettings(){const st=S.settings,li=st.lastImport;
   openSheet(head('Settings')+`<label class="f" style="margin-top:0">Your name</label><input class="in" data-set="name" value="${esc(st.name||'')}" placeholder="Shown in the greeting" autocomplete="off">
-  <div class="sec">Organise</div><div class="card list"><button class="lrow" data-act="cats"><span class="ic sm" style="background:#FDECEA">🏷️</span><span>Categories and subcategories</span><i>›</i></button><button class="lrow" data-act="wishset"><span class="ic sm" style="background:#FFF0D6">⏳</span><span>Wishlist waiting rules</span><i>›</i></button><button class="lrow" data-act="rcpage"><span class="ic sm" style="background:#E8EEF6">🔁</span><span>Recurring transactions</span><i>›</i></button><button class="lrow" data-act="favpage"><span class="ic sm" style="background:#FFF0D6">⭐</span><span>Quick-add favourites</span><i>›</i></button></div>
+  <div class="sec">Organise</div><div class="card list"><button class="lrow" data-act="cats"><span class="ic sm" style="background:#FDECEA">🏷️</span><span>Categories and subcategories</span><i>›</i></button><button class="lrow" data-act="wishset"><span class="ic sm" style="background:#FFF0D6">⏳</span><span>Wishlist waiting rules</span><i>›</i></button><button class="lrow" data-act="rcpage"><span class="ic sm" style="background:#E8EEF6">🔁</span><span>Recurring transactions</span><i>›</i></button><button class="lrow" data-act="favpage"><span class="ic sm" style="background:#FFF0D6">⭐</span><span>Quick-add favourites</span><i>›</i></button><button class="lrow" data-act="ckset"><span class="ic sm" style="background:#E9F4EA">🧾</span><span>Balance check-ins<small>${(st.checkin&&st.checkin.freq==="off")?"Off":(st.checkin&&st.checkin.freq==="monthly")?"Monthly":"Weekly"}</small></span><i>›</i></button></div>
   <div class="sec">Backup and restore</div><div class="card list">
    <button class="lrow" data-act="backup"><span class="ic sm" style="background:#E9F4EA">💾</span><span>Back up now<small>${st.lastBackup?'Last backup '+relDays(st.lastBackup):'Never backed up'}</small></span><i>›</i></button>
    <button class="lrow" data-act="snaps"><span class="ic sm" style="background:#FFF0D6">🕒</span><span>Automatic backups<small>${lastSnapAt?'Last saved '+relDays(lastSnapAt)+' · kept on this phone':'Saved daily on this phone'}</small></span><i>›</i></button>
@@ -744,6 +746,57 @@ async function undoImport(){const li=S.settings.lastImport;if(!li)return;if(!con
   S.categories=S.categories.filter(c=>!(li.created?.categories||[]).includes(c.id)||used.has(c.id));
   delete S.settings.lastImport;save();closeAll();render();toast('Import undone')}
 
+
+/* ---------- balance check-ins ---------- */
+const CK=()=>{const s=S.settings;if(!s.checkin)s.checkin={freq:'weekly',day:0,dom:1};return s.checkin};
+const ckIncluded=a=>!a.archived&&(a.ck!=null?a.ck:!['investment','other'].includes(a.type));
+const isCard=a=>a.type==='card';
+/* the most recent reminder date on or before today */
+function ckLastDueDate(){const c=CK(),now=new Date();now.setHours(0,0,0,0);
+  if(c.freq==='weekly'){const d=new Date(now);d.setDate(d.getDate()-((d.getDay()-(+c.day||0)+7)%7));return d}
+  if(c.freq==='monthly'){const dom=+c.dom||1;let y=now.getFullYear(),m=now.getMonth();const at=(y,m)=>new Date(y,m,Math.min(dom,new Date(y,m+1,0).getDate()));
+    let d=at(y,m);if(d>now){m--;if(m<0){m=11;y--}d=at(y,m)}return d}return null}
+function ckDue(){const c=CK();if(c.freq==='off'||!S.accounts.some(ckIncluded))return false;const d=ckLastDueDate();if(!d)return false;
+  if(c.snooze===today10())return false;
+  return!(c.last&&c.last>=d.getTime())}
+function checkinHomeCard(){if(!ckDue())return'';const n=S.accounts.filter(ckIncluded).length,c=CK();
+  return`<div class="banner"><span>🧾</span><div class="bt"><b>Time to check your balances</b><div class="sub">Compare ${n} account${n===1?'':'s'} with what your bank and wallets show, to catch anything you forgot to log.${c.last?` Last check-in ${relDays(c.last)}.`:''}</div>
+   <div class="acts"><button data-act="ckopen">Check now</button><button class="g" data-act="cksnooze">Later</button></div></div></div>`}
+function ckLine(a){const k=a.check;if(!k)return'Never checked';const w=relDays(k.at);
+  return k.ok?(k.fixed?`Checked ${w} · corrected by ${money(Math.abs(k.fixed))}`:`Checked ${w} · matched ✓`):`Checked ${w} · off by ${money(Math.abs(k.diff))}`}
+/* check-in sheet state: typed values survive while you go and add a missing transaction */
+let CI={vals:{},done:false,only:null};
+function openCheckin(only,keep){if(!keep)CI={vals:{},done:false,only:only||null};openSheet(head(CI.only?'Check balance':'Balance check-in')+'<div class="body"></div>','cksheet');drawCheckin()}
+function ckList(){return CI.only?[accById(CI.only)].filter(Boolean):accList().filter(ckIncluded)}
+function ckParse(a,v){const raw=String(v??'').replace(/[^0-9.\-]/g,'');if(raw===''||raw==='-')return null;const n=round2(parseFloat(raw));if(!isFinite(n))return null;return isCard(a)?-Math.abs(n):n}
+function drawCheckin(){const b=$('.cksheet .body');if(!b)return;const bal=balances(),L=ckList();
+  const rows=L.map(a=>{const app=bal[a.id]||0,v=CI.vals[a.id]??'',real=ckParse(a,v),diff=real==null?null:round2(real-app);
+    let res='';if(CI.done&&real!=null){if(diff===0)res=`<div class="sub pos" style="margin-top:6px;font-weight:650">✓ Matches</div>`;
+      else{const appHigher=diff<0;res=`<div class="card" style="margin:10px 0 0;background:var(--bg)"><b style="font-size:14px">Off by ${money(Math.abs(diff))}</b><div class="sub" style="margin-top:2px;line-height:1.45">${appHigher?`Pocketbook thinks there’s ${money(Math.abs(diff))} more than ${isCard(a)?'what you owe shows':'there really is'}. Usually a spending you didn’t log.`:`There’s ${money(Math.abs(diff))} more in real life than in Pocketbook. Usually income or a refund you didn’t log.`}</div>
+        <button class="btn sm" style="margin-top:10px" data-act="ckaddtx" data-id="${a.id}" data-diff="${diff}">Add the missing ${appHigher?'expense':'income'} (${money(Math.abs(diff))})</button>
+        <div class="row2" style="margin-top:8px"><button class="btn ghost sm" data-act="ckfix" data-id="${a.id}" data-diff="${diff}">Just correct it</button><button class="btn ghost sm" style="margin-top:0" data-act="cklook" data-id="${a.id}">See transactions</button></div></div>`}}
+    return`<div class="lrow" style="flex-wrap:wrap;row-gap:6px;align-items:flex-start"><span class="ic sm" style="background:#FFF0D6">${a.emoji}</span><span>${esc(a.name)}<small>Pocketbook: ${isCard(a)?`${money(Math.max(0,-app))} owed`:money(app)} · ${esc(ckLine(a))}</small></span>
+      <div style="flex-basis:100%;padding-left:46px"><div class="row-e"><span class="in" style="width:auto;flex:none;color:var(--muted);padding:12px 10px">$</span><input class="in" data-ck="${a.id}" inputmode="decimal" value="${esc(v)}" placeholder="${isCard(a)?'What your statement says you owe':(a.type==='cash'?'Cash in your wallet':'What your app shows')}" autocomplete="off"></div>${res}</div></div>`}).join('');
+  const anyOff=CI.done&&L.some(a=>{const r=ckParse(a,CI.vals[a.id]);return r!=null&&round2(r-(bal[a.id]||0))!==0});
+  b.innerHTML=`<p class="hint" style="margin:0 2px 4px">Type what each account really shows right now. Leave any blank to skip it.</p>
+   ${L.length?`<div class="card list">${rows}</div>`:'<div class="empty">No accounts to check. Choose some in check-in settings.</div>'}
+   <button class="btn" data-act="ckcompare">${CI.done?'Compare again':'Compare'}</button>
+   ${CI.done?`<button class="btn ghost" data-act="close" style="margin-top:10px">${anyOff?'Leave the rest for now':'Done'}</button>`:''}
+   ${CI.only?'':`<button class="link" data-act="ckset" style="display:block;margin:14px auto 0">Check-in settings</button>`}`}
+function ckCompare(){const bal=balances(),L=ckList(),now=Date.now();let n=0;
+  for(const a of L){const real=ckParse(a,CI.vals[a.id]);if(real==null)continue;n++;const diff=round2(real-(bal[a.id]||0));a.check={at:now,ok:diff===0,diff}}
+  if(!n){toast('Type at least one balance');return}
+  CI.done=true;if(!CI.only)CK().last=now;else if(L.length&&S.accounts.filter(ckIncluded).every(a=>a.check&&a.check.at>=(ckLastDueDate()?.getTime()||0)))CK().last=now;
+  save('accounts','settings');const st=$('.cksheet .panel').scrollTop;drawCheckin();$('.cksheet .panel').scrollTop=st;render()}
+function ckSettings(){const c=CK();const L=accList().filter(a=>!a.archived);
+  openSheet(head('Check-in settings')+`<div class="ckset"><label class="f" style="margin-top:0">Remind me</label>
+   <div class="seg">${[['weekly','Weekly'],['monthly','Monthly'],['off','Off']].map(([k,l])=>`<button class="${c.freq===k?'on':''}" data-act="ckfreq" data-v="${k}">${l}</button>`).join('')}</div>
+   ${c.freq==='weekly'?`<label class="f">On</label><select class="in" data-cks="day">${['Sunday','Monday','Tuesday','Wednesday','Thursday','Friday','Saturday'].map((d,i)=>`<option value="${i}" ${+c.day===i?'selected':''}>${d}</option>`).join('')}</select>`:''}
+   ${c.freq==='monthly'?`<label class="f">On day</label><select class="in" data-cks="dom">${Array.from({length:31},(_,i)=>`<option value="${i+1}" ${+c.dom===i+1?'selected':''}>${i+1}${i+1>28?' (or the last day)':''}</option>`).join('')}</select>`:''}
+   <p class="hint">A card appears on Home on that day and stays until you do a check-in or tap Later.</p>
+   <label class="f">Accounts to check</label><div class="card list" style="margin-top:0">${L.map(a=>`<label class="lrow" style="cursor:pointer"><span class="ic sm" style="background:#FFF0D6">${a.emoji}</span><span>${esc(a.name)}<small>${ACC_TYPES[a.type]?.label||'Other'}</small></span><input type="checkbox" data-ckacc="${a.id}" ${ckIncluded(a)?'checked':''} style="width:20px;height:20px;accent-color:var(--accent)"></label>`).join('')}</div>
+   <p class="hint">Investment accounts are left out at first, because their value moves by itself.</p>
+   <button class="btn" data-act="close">Done</button></div>`,'ckset-sheet')}
 
 /* ---------- quick-add favourites (inside Add transaction) ---------- */
 const favById=id=>S.fav.find(f=>f.id===id);
@@ -1234,6 +1287,13 @@ const A={
     w.status='bought';w.decidedAt=Date.now();save('wish');closeAll();render();toast('Marked as bought')},
   wcheck:el=>{const w=wishById(el.dataset.id);if(!w)return;w.check=el.dataset.v;save('wish');closeAll();render();toast(w.check==='glad'?'Good buy 😊':'Noted. It’ll show in your record.')},
   wdel:el=>{const w=wishById(el.dataset.id);if(!w||!confirm(`Delete “${w.name}” from your wishlist?${w.status==='skipped'?' It will no longer count as money not spent.':''}`))return;S.wish=S.wish.filter(x=>x!==w);save('wish');closeAll();render();toast('Deleted')},
+  ckopen:()=>{const keep=CI.done&&!CI.only&&Object.keys(CI.vals).length>0;closeAll();setTimeout(()=>{openCheckin(null,keep);if(keep)ckCompare()},$('#sheets .ov')?240:0)}, ckone:el=>{const id=el.dataset.id;closeAll();setTimeout(()=>openCheckin(id),240)},
+  cksnooze:()=>{CK().snooze=today10();save('settings');render()}, ckcompare:ckCompare,
+  ckaddtx:el=>{const a=accById(el.dataset.id),d=+el.dataset.diff;if(!a)return;openTx(null);Object.assign(F,{type:d<0?'expense':'income',amountStr:String(Math.abs(d)),accountId:a.id,categoryId:null,sub:'',note:'',ciReturn:true});drawTx()},
+  ckfix:el=>{const a=accById(el.dataset.id),d=+el.dataset.diff;if(!a)return;if(!confirm(`Correct ${a.name} by ${d<0?'-':'+'}${money(Math.abs(d))}?\n\nThis changes its starting balance so it matches. Your spending and budgets don’t change.`))return;
+    a.opening=round2((a.opening||0)+d);a.check={at:Date.now(),ok:true,fixed:d};save('accounts');const st=$('.cksheet .panel')?.scrollTop;drawCheckin();if($('.cksheet .panel'))$('.cksheet .panel').scrollTop=st;render();toast(`${a.name} corrected`)},
+  cklook:el=>{UI.fAcc=el.dataset.id;UI.fCat='';UI.fSub='*';UI.q='';UI.searching=false;UI.txMonth=curMonth();UI.tab='tx';closeAll();render();scrollTo(0,0);toast('Your typed balances are kept. Tap Check balances to come back.')},
+  ckset:()=>ckSettings(), ckfreq:el=>{CK().freq=el.dataset.v;delete CK().snooze;save('settings');closeSheet();setTimeout(ckSettings,240);render()},
   favuse:el=>useFav(el.dataset.id), favpage:()=>{closeAll();UI.tab='fav';render();scrollTo(0,0)}, favnew:()=>openFavEdit(null), favedit:el=>openFavEdit(el.dataset.id), fvsave:saveFav,
   fvtype:el=>{if(FV.type===el.dataset.v)return;FV.type=el.dataset.v;FV.categoryId='';FV.sub='';drawFavForm()},
   fvdel:()=>{if(!confirm('Delete this favourite? Transactions it added stay.'))return;S.fav=S.fav.filter(f=>f.id!==FV.id);save('fav');closeAll();render();toast('Deleted')},
@@ -1280,6 +1340,9 @@ const onField=e=>{const el=e.target;
   else if(el.dataset.imp&&IMP){IMP.map[el.dataset.imp]=el.value}
   else if(el.dataset.sym&&e.type==='change'){SY().map[el.dataset.sym][el.dataset.id]=el.value;save('settings')}
   else if(el.hasAttribute&&el.hasAttribute('data-syauto')&&e.type==='change'){SY().auto=el.checked;save('settings')}
+  else if(el.dataset.ck){CI.vals[el.dataset.ck]=el.value}
+  else if(el.dataset.cks&&e.type==='change'){CK()[el.dataset.cks]=+el.value;delete CK().snooze;save('settings');render()}
+  else if(el.dataset.ckacc&&e.type==='change'){const a=accById(el.dataset.ckacc);if(a){a.ck=el.checked;save('accounts');render()}}
   else if(el.dataset.fv&&FV){const k=el.dataset.fv;if(el.type==='checkbox'){FV[k]=el.checked;return}
     if(k==='amountStr'){const v=el.value.replace(/[^0-9.]/g,'').replace(/(\..*)\./g,'$1').replace(/^(\d*\.\d{0,2}).*$/,'$1');if(v!==el.value)el.value=v;FV.amountStr=v;return}
     FV[k]=el.value;if(e.type==='change'&&k==='categoryId'){FV.sub='';const st=$('.fvsheet .panel').scrollTop;drawFavForm();$('.fvsheet .panel').scrollTop=st}}
