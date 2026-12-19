@@ -112,7 +112,7 @@ input[type=datetime-local].in{min-height:48px}
 .err:empty{display:none}
 .hint{font-size:12.5px;color:var(--muted);margin:6px 2px 0;line-height:1.45}
 .row-e{display:flex;gap:8px}.row-e .emoji{width:64px;flex:none;text-align:center;font-size:22px;padding:8px}
-.swatches{display:flex;flex-wrap:wrap;gap:8px}.sw{width:32px;height:32px;border-radius:10px;border:2px solid transparent}.sw.on{border-color:var(--text)}
+.swatches{display:flex;flex-wrap:wrap;gap:8px}.sw{width:32px;height:32px;border-radius:10px;border:2px solid transparent}.sw.on{border-color:var(--text)}.sw.used{opacity:.3}.sw.used.on{opacity:1}
 .tog{display:flex;gap:10px;align-items:center;margin-top:16px;font-size:14.5px}
 .tog input{width:20px;height:20px;accent-color:var(--accent)}
 .sec{font-size:13px;font-weight:650;color:var(--muted);margin:20px 4px 0}
@@ -174,7 +174,15 @@ const daysIn=mk=>{const[y,m]=mk.split('-').map(Number);return new Date(y,m,0).ge
 const norm=s=>String(s??'').trim().toLowerCase();
 const key=s=>norm(s).replace(/[^\p{L}\p{N}]+/gu,' ').trim();
 const LBL={all:'All',expense:'Expense',income:'Income',transfer:'Transfer'};
-const PALETTE=['#F8A38A','#9CC3E6','#C3B1E1','#F5D98B','#A8D5BA','#F4B6C2','#B8D8D8','#E6C9A8','#D7C4F0','#FFCF99','#B5E0C8','#F2C1AE','#C9D6EA','#E8D6A0','#CDB4DB'];
+const PALETTE=["#F8A38A", "#9CC3E6", "#C3B1E1", "#F5D98B", "#A8D5BA", "#8FD3D8", "#FFCF99", "#E3C4A2", "#CFD8DC", "#F4B6C2", "#EBD3F5", "#F6C4B8", "#C9DFA0", "#D9CFC3", "#C6A6B8", "#E0A3D0", "#E8746C", "#7FCBA4", "#6F9FDB", "#F2C14E", "#9C8FD8", "#5FB3A9", "#F2A35E", "#B88AC9", "#A89F94", "#B7D36A", "#9AA6B8", "#DB9494", "#CA9572", "#CAB872", "#A9DB94", "#72CA8D", "#72A7CA", "#7272CA", "#CA72B8", "#DB94B0"];
+const COLOUR_FIX_1={"f7310e35-b271-44d0-be4b-c2724338e900": "#B88AC9", "8c645923-4453-4824-92ca-87d1da4b1706": "#F4B6C2", "e1ae690a-c547-4482-ade3-a9464ead7d70": "#F8A38A", "fe5021ef-7a9e-4783-9c01-6bba3ff0dc16": "#B7D36A", "58edb43f-f8b5-4c3a-a94b-8d0a8189b140": "#9C8FD8", "2bfe7c06-6624-4799-8c29-d3fa9c24bda2": "#5FB3A9", "1bd602da-220c-4bba-8c37-60d801d0f060": "#A89F94", "89b1c69c-dea6-49e6-8f77-6af0dea33287": "#FFCF99", "5fb0c530-fe18-44c5-af7d-0a6a5177c2b4": "#9CC3E6", "1e45142c-397f-4f14-a9a9-c496647a8eba": "#F5D98B", "525e2bb7-17e3-4fe7-b8e9-8016b430eb37": "#C3B1E1", "3d376ed2-0249-424b-b71e-88439194a0b1": "#6F9FDB", "b1b5eeef-ef98-4464-a2ea-f7a6a9b8c40e": "#E8746C", "b261fbf8-afd3-4c0d-8880-4633efb06377": "#F2A35E", "7489a220-9a30-4345-9487-ee56e75467b7": "#C9DFA0", "763d4da7-2944-4181-a1a8-09181de16b8a": "#E3C4A2", "cac387e8-a856-47fc-999d-24fd9d5e1ff1": "#7FCBA4", "dbb74861-71b2-4709-8616-fd29261a0c4b": "#C6A6B8", "1573a75d-eebe-4d24-9b63-44911352c9e2": "#D9CFC3", "057a194a-18c8-4a69-b64b-fb5cd9a1a2c2": "#CFD8DC", "cd525ca7-64d5-41be-8105-02802194b3df": "#F6C4B8", "e5e2a2de-dfb8-42b2-a8b8-43e73197170d": "#E0A3D0", "cc2f21e1-982d-4933-868a-5473fdba37f9": "#EBD3F5", "59da001e-88f5-481a-9bc4-a1e2f7cd3847": "#F2C14E", "f67a0b2b-2a44-4635-9947-bf9a8669893e": "#A8D5BA", "274a6c4f-32cd-4dea-9e89-8f0ae6aa7f21": "#9AA6B8", "fa695b68-a08e-4869-ba54-935e60b225b8": "#8FD3D8"};
+const freeColour=(skip,reserved=[])=>{const used=new Set([...S.categories.filter(c=>c!==skip).map(c=>(c.color||'').toUpperCase()),...reserved]);return PALETTE.find(p=>!used.has(p.toUpperCase()))||PALETTE[S.categories.length%PALETTE.length]};
+function fixColours(){let changed=false;
+  if(!S.settings.colourFix1){for(const c of S.categories)if(COLOUR_FIX_1[c.id]&&c.color!==COLOUR_FIX_1[c.id]){c.color=COLOUR_FIX_1[c.id];changed=true}S.settings.colourFix1=true;changed=true}
+  const n={};for(const t of S.txns)if(t.categoryId)n[t.categoryId]=(n[t.categoryId]||0)+1;
+  const order=[...S.categories].sort((x,y)=>(COLOUR_FIX_1[y.id]?1:0)-(COLOUR_FIX_1[x.id]?1:0)||(n[y.id]||0)-(n[x.id]||0));
+  const seen=new Set();for(const c of order){const k=(c.color||'').toUpperCase();if(!k||seen.has(k)){c.color=freeColour(c,[...seen,...Object.values(COLOUR_FIX_1).map(x=>x.toUpperCase())]);changed=true}seen.add(c.color.toUpperCase())}
+  return changed}
 const ACC_TYPES={bank:{label:'Bank',emoji:'🏦'},cash:{label:'Cash',emoji:'💵'},card:{label:'Credit card',emoji:'💳'},ewallet:{label:'E-wallet',emoji:'📱'},savings:{label:'Savings',emoji:'🐷'},investment:{label:'Investment',emoji:'📈'},other:{label:'Other',emoji:'👛'}};
 const isIOS=/iPhone|iPad|iPod/.test(navigator.userAgent)||(navigator.platform==='MacIntel'&&navigator.maxTouchPoints>1);
 const isMobile=isIOS||/Android/.test(navigator.userAgent);
@@ -438,10 +446,10 @@ function drawCats(){const b=$('.catsheet .body');if(!b)return;const L=S.categori
   <div class="card list">${L.map((c,i)=>`<div class="lrow"><span class="ic sm" style="background:${c.color}55">${c.emoji}</span><button class="grow" data-act="catedit" data-id="${c.id}"><b style="font-weight:650">${esc(c.name)}</b>${c.hidden?' <span class="sub">(hidden)</span>':''}<small>${c.subs.length?esc(c.subs.join(', ')):'No subcategories'}</small></button><button class="mini" data-act="catmove" data-d="-1" data-id="${c.id}" ${i===0?'disabled':''} aria-label="Move up">↑</button><button class="mini" data-act="catmove" data-d="1" data-id="${c.id}" ${i===L.length-1?'disabled':''} aria-label="Move down">↓</button></div>`).join('')}</div>
   <button class="btn ghost" data-act="catnew">＋ Add ${UI.catType} category</button>`}
 let CE=null;
-function openCatEdit(id){const c=id?catById(id):{type:UI.catType,name:'',emoji:'🏷️',color:PALETTE[S.categories.length%PALETTE.length],subs:[],hidden:false};CE={id,subs:[...c.subs],renames:[]};
+function openCatEdit(id){const c=id?catById(id):{type:UI.catType,name:'',emoji:'🏷️',color:freeColour(),subs:[],hidden:false};CE={id,subs:[...c.subs],renames:[]};
   openSheet(head(id?'Edit category':'New category')+`<div class="catform" data-id="${id||''}" data-type="${c.type}" data-color="${c.color}">
   <div class="row-e"><input class="in emoji" id="c-emoji" value="${esc(c.emoji)}" aria-label="Icon"><input class="in" id="c-name" value="${esc(c.name)}" placeholder="Category name" aria-label="Category name"></div>
-  <label class="f">Colour</label><div class="swatches">${PALETTE.map(p=>`<button class="sw ${p===c.color?'on':''}" style="background:${p}" data-act="csw" data-v="${p}" aria-label="Colour ${p}"></button>`).join('')}</div>
+  <label class="f">Colour</label><div class="swatches">${(()=>{const used=new Set(S.categories.filter(x=>x.id!==id).map(x=>(x.color||'').toUpperCase()));return PALETTE.map(p=>`<button class="sw ${p===c.color?'on':''} ${used.has(p.toUpperCase())?'used':''}" style="background:${p}" data-act="csw" data-v="${p}" aria-label="Colour ${p}${used.has(p.toUpperCase())?' (used by another category)':''}"></button>`).join('')})()}</div><p class="hint">Faded colours are already used by another category.</p>
   <label class="f">Subcategories</label><div class="card list" id="c-subs" style="margin-top:0"></div>
   <div class="row-e" style="margin-top:8px"><input class="in" id="c-newsub" placeholder="New subcategory" autocomplete="off" enterkeyhint="done"><button class="btn sm" style="width:auto;padding:0 18px" data-act="subadd">Add</button></div>
   <label class="tog"><input type="checkbox" id="c-hidden" ${c.hidden?'checked':''}> Hide from the add screen</label>
@@ -491,7 +499,7 @@ async function restoreSnap(id){const x=(await Snap.list()).find(y=>y.id===id);if
   const when=`${dayLabel(x.day)}, ${time12(localISO(new Date(x.at)))}`;
   if(!confirm(`Go back to your data from ${when}?\n\n${x.n} transactions, ${x.a} accounts.\nAnything added or changed since then will be replaced. A copy of what you have now is saved first, so you can undo this.`))return;
   await Snap.take('before restore');const d=x.data;
-  S={accounts:d.accounts,categories:d.categories,txns:d.txns,settings:{...(d.settings||{}),onboarded:true}};sortTx();await save();closeAll();render();toast('Restored from '+when)}
+  S={accounts:d.accounts,categories:d.categories,txns:d.txns,settings:{...(d.settings||{}),onboarded:true}};sortTx();fixColours();await save();closeAll();render();toast('Restored from '+when)}
 
 /* ---------- files: backup, restore, CSV ---------- */
 function pickFile(accept){return new Promise(res=>{const i=document.createElement('input');i.type='file';i.accept=accept;i.style.display='none';
@@ -507,7 +515,7 @@ async function doRestore(){const f=await pickFile('.json,application/json');if(!
   try{const d=JSON.parse(await f.text());if(d.app!=='Pocketbook'||!Array.isArray(d.txns)||!Array.isArray(d.accounts)||!Array.isArray(d.categories))throw new Error('This isn’t a Pocketbook backup file.');
     const when=d.exportedAt?new Date(d.exportedAt).toLocaleString('en-SG'):'an unknown date';
     if(!confirm(`Replace everything on this phone with the backup from ${when}?\n\n${d.txns.length} transactions, ${d.accounts.length} accounts.\nWhat’s on this phone now will be replaced.`))return;
-    await Snap.take('before restore');S={accounts:d.accounts,categories:d.categories,txns:d.txns,settings:{...(d.settings||{}),onboarded:true}};sortTx();await save();closeAll();render();toast('Backup restored')}
+    await Snap.take('before restore');S={accounts:d.accounts,categories:d.categories,txns:d.txns,settings:{...(d.settings||{}),onboarded:true}};sortTx();fixColours();await save();closeAll();render();toast('Backup restored')}
   catch(e){alert('Couldn’t restore: '+e.message)}}
 function doCSV(){if(!S.txns.length)return toast('No transactions to export');
   const q=v=>{v=String(v??'');return/[",\n]/.test(v)?'"'+v.replace(/"/g,'""')+'"':v};
@@ -598,7 +606,7 @@ async function commitImport(){await Snap.take('before import');const batch=uid()
   for(const r of IMP.rows){const t={id:uid(),date:r.date,amount:r.amount,note:r.note,desc:r.desc,created:now,batch};
     if(r.kind==='tout'||r.kind==='tin'){const from=getAcc(r.kind==='tout'?r.acc:r.cat),to=getAcc(r.kind==='tout'?r.cat:r.acc);t.type='transfer';t.accountId=from.id;t.toAccountId=to.id}
     else{t.type=r.kind;t.accountId=getAcc(r.acc).id;const k=r.kind+'|'+r.cat;let cid=IMP.map[k];
-      if(cid==='new'||!catById(cid)){if(!newCats[k]){const c={id:uid(),type:r.kind,name:r.cat||'Uncategorised',emoji:r.kind==='income'?'💵':'🏷️',color:PALETTE[S.categories.length%PALETTE.length],subs:[],hidden:false};S.categories.push(c);created.categories.push(c.id);newCats[k]=c.id}cid=newCats[k]}
+      if(cid==='new'||!catById(cid)){if(!newCats[k]){const c={id:uid(),type:r.kind,name:r.cat||'Uncategorised',emoji:r.kind==='income'?'💵':'🏷️',color:freeColour(),subs:[],hidden:false};S.categories.push(c);created.categories.push(c.id);newCats[k]=c.id}cid=newCats[k]}
       const c=catById(cid);t.categoryId=cid;let sub=r.sub;if(!sub&&key(c.name)!==key(r.cat)){const m=c.subs.find(s=>key(s)===key(r.cat));if(m)sub=m}
       if(sub){const m=c.subs.find(s=>key(s)===key(sub));if(m)sub=m;else c.subs.push(sub)}t.sub=sub||''}
     if(existing.has(sig(t))){dupes++;continue}S.txns.push(t);added++}
@@ -706,7 +714,7 @@ document.addEventListener('input',onField);document.addEventListener('change',on
 (async function(){await Store.init();
   const[a,c,t,s]=await Promise.all(['accounts','categories','txns','settings'].map(k=>Store.get(k)));
   S={accounts:a||[],categories:c&&c.length?c:seedCategories(),txns:t||[],settings:s||{}};sortTx();
-  if(!c||!c.length)save('categories');render();
+  if(!c||!c.length)save('categories');if(fixColours())save('categories','settings');render();
   if(!S.settings.onboarded&&!S.txns.length&&!(isIOS&&!standalone()))setTimeout(openWelcome,350);
   if('serviceWorker'in navigator&&location.protocol.startsWith('http'))navigator.serviceWorker.register('sw.js').catch(()=>{});
   setTimeout(()=>Snap.daily(),1200);
