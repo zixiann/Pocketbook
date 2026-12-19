@@ -166,7 +166,7 @@ input[type=datetime-local].in{min-height:48px}
 <div id="toast" role="status"></div>
 <script>
 'use strict';
-const APP_VERSION='18';
+const APP_VERSION='19';
 /* ---------- helpers ---------- */
 const $=(s,r=document)=>r.querySelector(s), $$=(s,r=document)=>[...r.querySelectorAll(s)];
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -252,7 +252,7 @@ function compareMonth(mk){const cur=totals(monthTx(mk)).e;const pm=shiftMonth(mk
   const prev=totals(prevL).e;return{cur,prev,pct:prev>0?(cur-prev)/prev*100:null,same}}
 
 /* ---------- UI state ---------- */
-const UI={tab:'home',txMonth:curMonth(),txType:'all',q:'',searching:false,fAcc:'',fCat:'',fSub:'*',stMonth:curMonth(),stType:'expense',openCat:null,catType:'expense',wHist:''};
+const UI={tab:'home',txMonth:curMonth(),txType:'all',q:'',searching:false,fAcc:'',fCat:'',fSub:'*',stMonth:curMonth(),stType:'expense',openCat:null,catType:'expense',wHist:'',bdMonth:curMonth()};
 
 /* ---------- pieces ---------- */
 function catSlices(cats,max=5){const top=cats.slice(0,max).map(x=>({name:x.c?x.c.name:'Uncategorised',emoji:x.c?x.c.emoji:'❔',color:x.c?x.c.color:'#D9CFC3',v:x.v}));
@@ -273,7 +273,7 @@ function grouped(L,ctx){if(!L.length)return'';let out='',i=0;
     const inc=g.reduce((s,t)=>s+(t.type==='income'?t.amount:0),0),exp=g.reduce((s,t)=>s+(t.type==='expense'?t.amount:0),0);
     out+=`<div class="dh"><span>${dayLabel(d)}</span><span class="dt"><span class="${inc?'pos':'zero'}">${money(inc)}</span><span class="${exp?'neg':'zero'}">${money(exp)}</span></span></div><div class="card list">${g.map(t=>txRow(t,ctx)).join('')}</div>`}
   return out}
-const monthNav=w=>{const m=w==='tx'?UI.txMonth:UI.stMonth;return`<div class="mnav"><button data-act="mprev" data-w="${w}" aria-label="Previous month">‹</button><b>${monthLabel(m)}</b><button data-act="mnext" data-w="${w}" aria-label="Next month">›</button></div>`};
+const monthNav=w=>{const m=w==='tx'?UI.txMonth:w==='bd'?UI.bdMonth:UI.stMonth;return`<div class="mnav"><button data-act="mprev" data-w="${w}" aria-label="Previous month">‹</button><b>${monthLabel(m)}</b><button data-act="mnext" data-w="${w}" aria-label="Next month">›</button></div>`};
 
 /* ---------- views ---------- */
 function banners(){let h='';const st=S.settings;
@@ -290,6 +290,7 @@ function vHome(){const mk=curMonth(),L=monthTx(mk),T=totals(L),cmp=compareMonth(
   ${banners()}
   <div class="row2"><div class="stat exp"><div class="l">Expenses</div><div class="v">${money(T.e)}</div><div class="s">This month${arrow}</div></div>
   <div class="stat inc"><div class="l">Income</div><div class="v">${money(T.i)}</div><div class="s">This month</div></div></div>
+  ${budgetHomeCard()}
   <button class="card balcard" data-act="tab" data-tab="acc"><span><div class="sub">Total balance · ${act.length} account${act.length===1?'':'s'}</div><div class="v ${net<0?'neg':''}">${money(net)}</div></span><span class="link">›</span></button>
   <div class="card"><div class="card-h"><h3>Spending overview</h3><span class="pill">${MON[+mk.slice(5)-1]} ${mk.slice(0,4)}</span></div>
   ${cats.length?`<div class="ov-wrap">${donut(parts,T.e,'Total',128)}${legend(parts,T.e)}</div>`:'<div class="empty">No spending yet this month. Tap + to add one.</div>'}</div>
@@ -360,8 +361,8 @@ function vAcc(){const bal=balances(),L=accList(),act=L.filter(a=>!a.archived),ar
    <button class="lrow" data-act="backup"><span class="ic sm" style="background:#E9F4EA">💾</span><span>Back up now<small>${S.settings.lastBackup?'Last backup '+relDays(S.settings.lastBackup):'Never backed up'}</small></span><i>›</i></button>
    <button class="lrow" data-act="import"><span class="ic sm" style="background:#E8EEF6">📥</span><span>Import from Money Manager</span><i>›</i></button>
    <button class="lrow" data-act="cats"><span class="ic sm" style="background:#FDECEA">🏷️</span><span>Categories</span><i>›</i></button></div>`}
-function render(){$('#view').innerHTML=({home:vHome,tx:vTx,stats:vStats,acc:vAcc,wish:vWish})[UI.tab]();
-  $$('.tab').forEach(b=>b.classList.toggle('on',b.dataset.tab===(UI.tab==='wish'?'home':UI.tab)));
+function render(){$('#view').innerHTML=({home:vHome,tx:vTx,stats:vStats,acc:vAcc,wish:vWish,budget:vBudget})[UI.tab]();
+  $$('.tab').forEach(b=>b.classList.toggle('on',b.dataset.tab===(UI.tab==='wish'||UI.tab==='budget'?'home':UI.tab)));
   const wt=$('.tab[data-tab=home]'),n=wishDue();let d=$('.tdot',wt);if(n){if(!d){d=document.createElement('span');d.className='tdot';wt.appendChild(d)}d.textContent=n}else if(d)d.remove()}
 
 /* ---------- sheets ---------- */
@@ -423,7 +424,8 @@ function saveTx(){const err=m=>{$('#f-err').textContent=m};
   if(F.type==='transfer')t.toAccountId=F.toAccountId;else{t.categoryId=F.categoryId;t.sub=F.sub||''}
   const i=S.txns.findIndex(x=>x.id===t.id);if(i>=0)S.txns[i]=t;else S.txns.push(t);
   let wmsg='';if(F.wishId){const w=wishById(F.wishId);if(w){w.status='bought';w.decidedAt=Date.now();w.txId=t.id;w.paid=amt;wmsg='Bought and added. I’ll ask in 30 days if you’re glad.'}}
-  sortTx();S.settings.lastAccount=F.accountId;save('txns','settings','wish');closeAll();render();toast(wmsg||(F.id?'Saved':'Added'))}
+  let bmsg='';if(t.type==='expense'&&t.date.startsWith(curMonth())){const cb=catBudget(t.categoryId,t.sub);if(cb)bmsg=cb.left<0?`${cb.name} is ${money(-cb.left)} over budget this month`:`${cb.name}: ${money(cb.left)} left this month`}
+  sortTx();S.settings.lastAccount=F.accountId;save('txns','settings','wish');closeAll();render();toast(wmsg||bmsg||(F.id?'Saved':'Added'))}
 
 /* ---------- accounts ---------- */
 function openAccView(id){const a=accById(id);if(!a)return;const bal=balances()[id]||0;const L=S.txns.filter(t=>t.accountId===id||t.toAccountId===id);
@@ -532,11 +534,11 @@ async function callSheet(body){const sy=SY();if(!sy.url)throw new Error('Add you
   if(!j.ok)throw new Error(j.error||'The sheet refused the request.');return j}
 async function syncConnect(){const sy=SY(),f=$$('.syncform').pop();sy.url=$('#sy-url',f).value.trim();$('#sy-err',f).textContent='';const k=$('#sy-key',f).value.trim();if(k.length<12){$('#sy-err',f).textContent='Use a key of at least 12 characters.';return}sy.key=k;
   if(!/^https:\/\/script\.google\.com\/macros\/s\/.+\/exec$/.test(sy.url)){$('#sy-err',f).textContent='That doesn’t look like a script link. It should start with https://script.google.com/macros/s/ and end with /exec.';return}
-  toast('Connecting…');try{const j=await callSheet({action:'layout'});sy.layout=j.layout;syncDefaults();await save('settings');closeSheet();setTimeout(openSync,250);toast('Connected to your sheets')}
+  toast('Connecting…');try{const j=await callSheet({action:'layout'});sy.layout=j.layout;syncDefaults();await save('settings');fetchBudgets(true);closeSheet();setTimeout(openSync,250);toast('Connected to your sheets')}
   catch(e){$('#sy-err',f).textContent=e.message}}
 async function syncNow(silent){const sy=SY();if(!sy.layout)return;
   if(!silent)toast('Sending to your sheets…');
-  try{const j=await callSheet({action:'sync',...buildPayload()});sy.lastSync=Date.now();sy.lastResult=j.result;await save('settings');
+  try{const j=await callSheet({action:'sync',...buildPayload()});sy.lastSync=Date.now();sy.lastResult=j.result;await save('settings');fetchBudgets(true);
     if(!silent){const r=j.result;toast(`Synced: ${r.spending} spending, ${r.income} income and ${r.balances} balance cells`);if($('.syncsheet')){closeSheet();setTimeout(openSync,250)}}}
   catch(e){if(!silent)alert('Sync failed: '+e.message);sy.lastError=e.message;save('settings')}}
 function syncAuto(){const sy=S.settings.sync;if(!sy||!sy.auto||!sy.layout||!navigator.onLine)return;if(sy.lastSync&&localISO(new Date(sy.lastSync)).slice(0,10)===localISO(new Date()).slice(0,10))return;syncNow(true)}
@@ -587,7 +589,7 @@ async function syncChangeGo(){const sy=SY(),f=$$('.chform').pop(),url=$('#ch-url
   if(!/^https:\/\/script\.google\.com\/macros\/s\/.+\/exec$/.test(url)){err.textContent='That doesn’t look like a script link. It should start with https://script.google.com/macros/s/ and end with /exec.';return}
   if(url===sy.url){err.textContent='That’s the link you’re already using.';return}
   const old=sy.url;sy.url=url;toast('Checking the new sheet…');
-  try{const j=await callSheet({action:'layout'});sy.layout=j.layout;syncDefaults();delete sy.lastSync;delete sy.lastError;await save('settings');closeAll();setTimeout(openSync,250);toast('Now sending to the new sheet')}
+  try{const j=await callSheet({action:'layout'});sy.layout=j.layout;syncDefaults();delete sy.lastSync;delete sy.lastError;delete sy.budgets;await save('settings');fetchBudgets(true);closeAll();setTimeout(openSync,250);toast('Now sending to the new sheet')}
   catch(e){sy.url=old;err.textContent=e.message+' Your old link is still in use.'}}
 /* ---------- automatic in-app backups ---------- */
 const SNAP_LBL={daily:'Daily',manual:'Saved by you','before import':'Before import','before restore':'Before restore','before undo':'Before undoing import','before erase':'Before erasing'};
@@ -738,6 +740,68 @@ async function undoImport(){const li=S.settings.lastImport;if(!li)return;if(!con
   S.categories=S.categories.filter(c=>!(li.created?.categories||[]).includes(c.id)||used.has(c.id));
   delete S.settings.lastImport;save();closeAll();render();toast('Import undone')}
 
+/* ---------- budgets (read from the Budget tab of your Budget Tracker) ---------- */
+const BD=()=>S.settings.sync&&S.settings.sync.layout&&S.settings.sync.budgets||null;
+async function fetchBudgets(silent){const sy=S.settings.sync;if(!sy||!sy.layout)return false;
+  try{const j=await callSheet({action:'budgets'});if(!j.budgets||!Array.isArray(j.budgets.rows))throw new Error('The sheet sent no budgets.');
+    sy.budgets={...j.budgets,fetched:Date.now()};delete sy.budgetError;await save('settings');if(!silent)toast('Budgets updated from your sheet');render();return true}
+  catch(e){const old=/unknown action|not supported|no such action|invalid action/i.test(e.message);sy.budgetError=old?'old-script':e.message;save('settings');
+    if(!silent)alert(old?'Your sheet’s Pocketbook script needs updating before it can send budgets.':'Couldn’t get budgets: '+e.message);if(!silent)render();return false}}
+function budgetAuto(){const sy=S.settings.sync;if(!sy||!sy.layout||!navigator.onLine)return;const b=sy.budgets;
+  if(b&&b.fetched&&localISO(new Date(b.fetched)).slice(0,10)===localISO(new Date()).slice(0,10))return;fetchBudgets(true)}
+/* budget per sheet row for a month: a typed month cell wins, a blank one falls back to Default / mo */
+function budgetFor(row,mk){const b=BD();if(!b)return 0;const r=b.rows.find(x=>x.name===row);if(!r)return 0;
+  const[y,m]=mk.split('-').map(Number);const v=+b.year===y&&Array.isArray(r.months)?r.months[m-1]:null;
+  return round2(v===null||v===undefined||v===''?(+r.def||0):(+v||0))}
+/* spending per sheet row, using the same links as Google Sheets sync */
+function rowSpend(mk){const sy=SY(),m=sy.map,out={},none={};
+  for(const t of S.txns){if(t.type!=='expense'||!t.date.startsWith(mk))continue;
+    const rule=m.sub.find(r=>r.cat===t.categoryId&&r.sub===t.sub),row=rule?rule.row:m.cat[t.categoryId];
+    if(row)out[row]=(out[row]||0)+t.amount;else none[t.categoryId]=(none[t.categoryId]||0)+t.amount}
+  for(const k in out)out[k]=round2(out[k]);for(const k in none)none[k]=round2(none[k]);return{rows:out,none}}
+const rowCats=row=>{const m=SY().map;return S.categories.filter(c=>m.cat[c.id]===row||m.sub.some(r=>r.row===row&&r.cat===c.id))};
+const rowLook=row=>{const c=rowCats(row)[0];const mt=row.match(/^([^\p{L}\p{N}]+)\s*(.+)$/u);return{emoji:(mt&&mt[1].trim())||(c?c.emoji:'🏷️'),name:mt?mt[2]:row,color:c?c.color:'#F7B347',cat:c}};
+function budgetMonth(mk){const b=BD();if(!b)return null;const sp=rowSpend(mk),warn=+b.warnAt||.75;
+  const rows=b.rows.map(r=>{const bud=budgetFor(r.name,mk),spent=sp.rows[r.name]||0;return{row:r.name,bud,spent,left:round2(bud-spent),pct:bud>0?spent/bud:(spent>0?Infinity:0),...rowLook(r.name)}});
+  const withB=rows.filter(r=>r.bud>0),extra=rows.filter(r=>!r.bud&&r.spent>0);
+  const unlinked=Object.entries(sp.none).map(([id,v])=>({c:catById(id),v})).filter(x=>x.v>0).sort((a,b)=>b.v-a.v);
+  const bud=round2(withB.reduce((s,r)=>s+r.bud,0)),spent=round2(withB.reduce((s,r)=>s+r.spent,0));
+  return{rows:withB,extra,unlinked,bud,spent,left:round2(bud-spent),pct:bud>0?spent/bud:0,warn}}
+const bState=(p,warn)=>p>1?'over':p>=warn?'close':'ok';
+const bColour=s=>s==='over'?'var(--exp)':s==='close'?'#E39B2D':'var(--inc)';
+function bBar(p,warn){const s=bState(p,warn);return`<div class="bar" style="height:7px"><i style="width:${Math.min(100,p*100).toFixed(1)}%;background:${bColour(s)}"></i></div>`}
+function bRow(r,warn,mk){const s=bState(r.pct,warn);
+  const note=s==='over'?`<span class="neg">${money(-r.left)} over</span>`:`${money(r.left)} left`;
+  return`<button class="catrow" data-act="bdrow" data-row="${esc(r.row)}" data-mk="${mk}"><span class="ic sm" style="background:${r.color}55">${r.emoji}</span><span class="m"><div style="display:flex;justify-content:space-between;gap:8px"><b style="font-size:14.5px;font-weight:650">${esc(r.name)}</b><span style="font-size:13.5px;white-space:nowrap">${note}</span></div>
+   ${bBar(r.pct,warn)}<div class="sub" style="font-size:12.5px;margin-top:4px">${money(r.spent)} of ${money(r.bud)}${s==='close'?(r.left<=0?' · used up':' · getting close'):''}</div></span></button>`}
+/* how a category stands this month, for toasts and the wishlist */
+function catBudget(cid,sub,mk=curMonth()){const b=BD();if(!b)return null;const m=SY().map;const rule=m.sub.find(r=>r.cat===cid&&r.sub===sub),row=rule?rule.row:m.cat[cid];
+  if(!row)return null;const bud=budgetFor(row,mk);if(!(bud>0))return null;const spent=rowSpend(mk).rows[row]||0;return{row,name:rowLook(row).name,bud,spent,left:round2(bud-spent),pct:spent/bud,warn:+b.warnAt||.75}}
+
+function budgetHomeCard(){const sy=S.settings.sync;if(!sy||!sy.layout)return'';const B=budgetMonth(curMonth());
+  if(!B){return sy.budgetError==='old-script'?`<div class="card"><div class="card-h"><h3>Budgets</h3></div><div class="sub" style="line-height:1.5">Update the Pocketbook script in your Budget Tracker to see your budgets here.</div></div>`:''}
+  if(!B.rows.length)return'';const st=bState(B.pct,B.warn),now=new Date(),dl=daysIn(curMonth())-now.getDate()+1;
+  const order=[...B.rows].sort((a,b)=>(b.pct>1)-(a.pct>1)||(b.pct>=B.warn)-(a.pct>=B.warn)||b.spent-a.spent).slice(0,4);
+  const over=B.rows.filter(r=>r.pct>1).length,close=B.rows.filter(r=>r.pct>=B.warn&&r.pct<=1).length;
+  return`<div class="card"><div class="card-h"><h3>Budgets</h3><button class="link" data-act="tab" data-tab="budget">View all</button></div>
+   <div style="display:flex;justify-content:space-between;align-items:baseline"><div><span style="font-size:21px;font-weight:700;color:${B.left<0?'var(--exp)':'inherit'}">${money(Math.abs(B.left))}</span> <span class="sub">${B.left<0?'over':'left'}</span></div><span class="sub">${money(B.spent)} of ${money(B.bud)}</span></div>
+   ${bBar(B.pct,B.warn)}<div class="sub" style="font-size:12.5px;margin-top:5px">${B.left>0?`About ${money(B.left/dl)} a day for the ${dl} day${dl===1?'':'s'} left`:'Over budget this month'}${over||close?` · ${[over?`${over} over`:'',close?`${close} close`:''].filter(Boolean).join(' · ')}`:''}</div>
+   <div style="margin-top:6px">${order.map(r=>bRow(r,B.warn,curMonth())).join('')}</div></div>`}
+
+function vBudget(){const mk=UI.bdMonth,B=budgetMonth(mk),sy=S.settings.sync,b=BD();
+  const back=`<button class="link" data-act="tab" data-tab="home" style="padding:4px 0;margin-top:2px">‹ Home</button>`;
+  if(!B)return`${back}<div class="top"><h1 style="margin-top:0">Budgets</h1></div><div class="card"><div class="sub" style="line-height:1.5">${sy&&sy.layout?'No budgets from your sheet yet.':'Connect Google Sheets sync (Settings → Google Sheets sync) to bring in your budgets.'}</div>
+    ${sy&&sy.layout?'<button class="btn" data-act="bdrefresh">Get budgets from my sheet</button>':''}</div>`;
+  const isCur=mk===curMonth(),dl=isCur?daysIn(mk)-new Date().getDate()+1:0;
+  return`${back}<div class="top"><div><h1 style="margin-top:0">Budgets</h1><div class="sub">From your Budget Tracker</div></div><button class="iconbtn" data-act="bdrefresh" aria-label="Refresh budgets">↻</button></div>
+  ${monthNav('bd')}
+  <div class="card"><div class="sub">${B.left<0?'Over budget by':'Left to spend'}</div><div class="big ${B.left<0?'neg':''}">${money(Math.abs(B.left))}</div>
+   ${bBar(B.pct,B.warn)}<div class="sumrow" style="margin-top:12px;border-top:1px solid var(--line);padding-top:12px"><div><div class="l">Budget</div><div class="v">${money(B.bud)}</div></div><div><div class="l">Spent</div><div class="v neg">${money(B.spent)}</div></div><div><div class="l">${isCur?'Per day left':'Used'}</div><div class="v">${isCur?(B.left>0?money(B.left/dl):money(0)):Math.round(B.pct*100)+'%'}</div></div></div></div>
+  ${B.rows.length?`<div class="card">${[...B.rows].sort((a,b)=>b.pct-a.pct).map(r=>bRow(r,B.warn,mk)).join('')}</div>`:'<div class="empty">No budgets set for this month.</div>'}
+  ${B.extra.length||B.unlinked.length?`<div class="sec">Spending without a budget</div><div class="card list">${B.extra.map(r=>`<button class="lrow" data-act="bdrow" data-row="${esc(r.row)}" data-mk="${mk}"><span class="ic sm" style="background:${r.color}55">${r.emoji}</span><span>${esc(r.name)}<small>No budget in the sheet for ${MON[+mk.slice(5)-1]}</small></span><b>${money(r.spent)}</b></button>`).join('')}
+   ${B.unlinked.map(x=>`<div class="lrow"><span class="ic sm" style="background:${x.c?x.c.color+'55':'#EEE'}">${x.c?x.c.emoji:'❔'}</span><span>${esc(x.c?x.c.name:'Uncategorised')}<small>Not linked to a sheet row</small></span><b>${money(x.v)}</b></div>`).join('')}</div>`:''}
+  <p class="foot">Budgets are read from the Budget tab: a month’s own figure if it has one, otherwise Default / mo. Change them in the sheet.<br>Warning at ${Math.round(B.warn*100)}% used, as set in the sheet. Updated ${b.fetched?relDays(b.fetched)+', '+time12(localISO(new Date(b.fetched))):'never'}.</p>`}
+
 /* ---------- wishlist: sit on it before you buy it ---------- */
 const WDEF={tiers:[{max:30,days:1},{max:150,days:7},{days:30}],pay:''};
 const WS=()=>{const s=S.settings;if(!s.wish||!Array.isArray(s.wish.tiers))s.wish=JSON.parse(JSON.stringify(WDEF));return s.wish};
@@ -762,7 +826,9 @@ async function shrinkPhoto(file,max=520){const url=URL.createObjectURL(file);try
   const k=Math.min(1,max/Math.max(img.width,img.height)),c=document.createElement('canvas');c.width=Math.round(img.width*k);c.height=Math.round(img.height*k);
   const g=c.getContext('2d');g.fillStyle='#fff';g.fillRect(0,0,c.width,c.height);g.drawImage(img,0,0,c.width,c.height);return c.toDataURL('image/jpeg',.72)}finally{URL.revokeObjectURL(url)}}
 /* spending context for the decision */
-function catContext(cid){const c=catById(cid);if(!c||c.type!=='expense')return'';const mk=curMonth();
+function catContext(cid,sub){const c=catById(cid);if(!c||c.type!=='expense')return'';const mk=curMonth(),cb=catBudget(cid,sub||'');
+  if(cb){const s=bState(cb.pct,cb.warn);return`<div class="card"><div class="sub">${esc(cb.name)} budget this month</div><div style="font-size:19px;font-weight:700;margin-top:2px;color:${cb.left<0?'var(--exp)':'inherit'}">${cb.left<0?money(-cb.left)+' over':money(cb.left)+' left'}</div>${bBar(cb.pct,cb.warn)}
+   <div class="sub" style="margin-top:5px">${money(cb.spent)} of ${money(cb.bud)} spent</div></div>`}
   const sum=m=>round2(S.txns.filter(t=>t.type==='expense'&&t.categoryId===cid&&t.date.startsWith(m)).reduce((s,t)=>s+t.amount,0));
   const now=sum(mk),prev=[1,2,3].map(i=>sum(shiftMonth(mk,-i))),avg=round2(prev.reduce((s,v)=>s+v,0)/3);
   return`<div class="card"><div class="sub">${c.emoji} ${esc(c.name)} this month</div><div style="font-size:19px;font-weight:700;margin-top:2px">${money(now)}</div>
@@ -850,7 +916,7 @@ function openWish(id){const w=wishById(id);if(!w)return;const st=wishState(w),c=
     body=`<div class="card"><div class="card-h"><h3>Cooling off</h3><span class="pill">${esc(leftText(w.readyAt-Date.now()))}</span></div><div class="bar" style="height:8px"><i style="width:${(p*100).toFixed(1)}%;background:var(--accent)"></i></div>
      <div class="sub" style="margin-top:8px">Ready to decide on ${esc(whenText(w.readyAt))}. No buying before then. If you still want it, it’ll be here.</div></div>
      <button class="btn ok" data-act="wskip" data-id="${id}">I don’t need it, skip it now</button>`}
-  else if(st==='ready'){body=`${catContext(w.categoryId)}<div class="card"><div class="card-h"><h3>Time to decide</h3></div><div class="sub" style="margin-bottom:4px">Tick each one that’s true. Buy unlocks when all four are.</div>
+  else if(st==='ready'){body=`${catContext(w.categoryId,w.sub)}<div class="card"><div class="card-h"><h3>Time to decide</h3></div><div class="sub" style="margin-bottom:4px">Tick each one that’s true. Buy unlocks when all four are.</div>
      ${WQ.map((q,i)=>`<label class="wq"><input type="checkbox" data-wq="${i}"><span>${q}</span></label>`).join('')}</div>
      <button class="btn" id="w-buy" data-act="wbuy" data-id="${id}" disabled>Buy it</button>
      <button class="btn ok" data-act="wskip" data-id="${id}">Skip it · keep ${money(w.price)}</button>
@@ -895,7 +961,7 @@ function openWelcome(){openSheet(`<div class="welcome"><img class="logo" src="ic
 
 /* ---------- actions ---------- */
 const A={
-  tab:el=>{UI.tab=el.dataset.tab;if(UI.tab==='tx'&&!UI.searching)UI.q='';render();scrollTo(0,0)},
+  tab:el=>{UI.tab=el.dataset.tab;if(UI.tab==='budget')UI.bdMonth=curMonth();if(UI.tab==='tx'&&!UI.searching)UI.q='';render();scrollTo(0,0)},
   add:()=>openTx(null), close:()=>closeSheet(), settings:openSettings,
   hideinstall:()=>{S.settings.hideInstall=true;save('settings');render()},
   snooze:()=>{S.settings.backupSnooze=Date.now();save('settings');render()},
@@ -908,8 +974,8 @@ const A={
     <button class="btn" data-act="applyfilter">Apply</button><button class="btn ghost" data-act="resetfilter" style="margin-top:10px">Clear filters</button>`);fillSubFilter(UI.fSub)},
   applyfilter:()=>{UI.fAcc=$('#fa').value;UI.fCat=$('#fc').value;const fs=$('#fs');UI.fSub=UI.fCat&&fs?fs.value:'*';closeSheet();render()},
   resetfilter:()=>{UI.fAcc='';UI.fCat='';UI.fSub='*';closeSheet();render()},
-  mprev:el=>{const k=el.dataset.w==='tx'?'txMonth':'stMonth';UI[k]=shiftMonth(UI[k],-1);UI.openCat=null;render()},
-  mnext:el=>{const k=el.dataset.w==='tx'?'txMonth':'stMonth';UI[k]=shiftMonth(UI[k],1);UI.openCat=null;render()},
+  mprev:el=>{const k=el.dataset.w==='tx'?'txMonth':el.dataset.w==='bd'?'bdMonth':'stMonth';UI[k]=shiftMonth(UI[k],-1);UI.openCat=null;render()},
+  mnext:el=>{const k=el.dataset.w==='tx'?'txMonth':el.dataset.w==='bd'?'bdMonth':'stMonth';UI[k]=shiftMonth(UI[k],1);UI.openCat=null;render()},
   sttype:el=>{UI.stType=el.dataset.v;UI.openCat=null;render()},
   opencat:el=>{UI.openCat=UI.openCat===el.dataset.id?null:el.dataset.id;render()},
   txedit:el=>{const t=S.txns.find(x=>x.id===el.dataset.id);if(t)openTx(t)},
@@ -991,9 +1057,12 @@ const A={
     w.status='bought';w.decidedAt=Date.now();save('wish');closeAll();render();toast('Marked as bought')},
   wcheck:el=>{const w=wishById(el.dataset.id);if(!w)return;w.check=el.dataset.v;save('wish');closeAll();render();toast(w.check==='glad'?'Good buy 😊':'Noted. It’ll show in your record.')},
   wdel:el=>{const w=wishById(el.dataset.id);if(!w||!confirm(`Delete “${w.name}” from your wishlist?${w.status==='skipped'?' It will no longer count as money not spent.':''}`))return;S.wish=S.wish.filter(x=>x!==w);save('wish');closeAll();render();toast('Deleted')},
+  bdrefresh:()=>{toast('Getting budgets…');fetchBudgets(false)},
+  bdrow:el=>{const row=el.dataset.row,cs=rowCats(row),m=SY().map;if(!cs.length)return;const c=cs[0],rule=m.cat[c.id]===row?null:m.sub.find(r=>r.row===row&&r.cat===c.id);
+    UI.fAcc='';UI.fCat=c.id;UI.fSub=rule?rule.sub:'*';UI.txMonth=el.dataset.mk;UI.q='';UI.searching=false;UI.tab='tx';render();scrollTo(0,0)},
   sync:openSync, syconnect:syncConnect, synow:()=>syncNow(false),
   sykeycopy:async()=>{const k=SY().key;try{await navigator.clipboard.writeText(k);toast('Key copied')}catch(e){const i=$('#sy-key');i.select();toast('Select and copy the key')}},
-  syrefresh:async()=>{try{const j=await callSheet({action:'layout'});SY().layout=j.layout;syncDefaults();await save('settings');closeSheet();setTimeout(openSync,250);toast('Sheet layout refreshed')}catch(e){alert(e.message)}},
+  syrefresh:async()=>{try{const j=await callSheet({action:'layout'});SY().layout=j.layout;syncDefaults();await save('settings');fetchBudgets(true);closeSheet();setTimeout(openSync,250);toast('Sheet layout refreshed')}catch(e){alert(e.message)}},
   sydisconnect:()=>{if(!confirm('Disconnect from your Google Sheets? Your links and key are cleared. Nothing in the sheets changes.'))return;delete S.settings.sync;save('settings');closeAll();toast('Disconnected')},
   sychange:openSyncChange, sychangego:syncChangeGo,
   syruleadd:openSyncRule,
@@ -1037,8 +1106,8 @@ document.addEventListener('input',onField);document.addEventListener('change',on
   if(!c||!c.length)save('categories');if(fixColours())save('categories','settings');render();
   if(!S.settings.onboarded&&!S.txns.length&&!(isIOS&&!standalone()))setTimeout(openWelcome,350);
   if('serviceWorker'in navigator&&location.protocol.startsWith('http'))navigator.serviceWorker.register('sw.js',{updateViaCache:'none'}).then(r=>{r.update().catch(()=>{});document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible')r.update().catch(()=>{})})}).catch(()=>{});
-  setTimeout(()=>Snap.daily(),1200);setTimeout(()=>{if(S.settings.sync&&S.settings.sync.layout){syncDefaults();syncAuto()}},2500);
-  document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible'){Snap.daily();syncAuto();if(!$('#sheets .ov'))render()}});
+  setTimeout(()=>Snap.daily(),1200);setTimeout(()=>{if(S.settings.sync&&S.settings.sync.layout){syncDefaults();syncAuto();budgetAuto()}},2500);
+  document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible'){Snap.daily();syncAuto();budgetAuto();if(!$('#sheets .ov'))render()}});
 })();
 </script>
 </body>
