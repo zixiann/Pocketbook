@@ -73,7 +73,7 @@ h1{font-size:27px;font-weight:700;margin:6px 0 2px;letter-spacing:-.4px}
 .subs{padding:2px 0 8px 44px}.subs .s{display:flex;justify-content:space-between;font-size:13px;color:var(--muted);padding:3px 0}
 /* tabs */
 #tabs{position:fixed;left:0;right:0;bottom:0;background:rgba(255,255,255,.96);-webkit-backdrop-filter:blur(14px);backdrop-filter:blur(14px);border-top:1px solid var(--line);display:flex;justify-content:space-around;align-items:flex-end;padding:8px 4px calc(var(--sb) + 8px);z-index:20}
-.tab{background:none;border:0;display:flex;flex-direction:column;align-items:center;gap:3px;font-size:11px;color:var(--muted);width:66px;padding:0}
+.tab{background:none;border:0;display:flex;flex-direction:column;align-items:center;gap:3px;font-size:11px;color:var(--muted);flex:1;max-width:66px;min-width:0;padding:0}
 .tab svg{width:24px;height:24px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
 .tab.on{color:var(--text);font-weight:650}.tab.on svg{stroke:var(--accent-d)}
 .fab{width:58px;height:58px;border-radius:50%;background:var(--accent);border:0;color:#fff;font-size:34px;line-height:1;display:flex;align-items:center;justify-content:center;margin-top:-28px;box-shadow:0 6px 16px rgba(247,179,71,.45)}
@@ -140,6 +140,17 @@ input[type=datetime-local].in{min-height:48px}
 .acitem:active{background:var(--accent-bg)}.acitem b{color:var(--accent-d);font-weight:700}.ace{font-size:16px;width:20px;text-align:center;flex:none}
 .balcard{display:flex;justify-content:space-between;align-items:center}
 .balcard .v{font-size:19px;font-weight:700}
+.tab{position:relative}.tdot{position:absolute;top:-2px;right:calc(50% - 18px);min-width:17px;height:17px;border-radius:9px;background:var(--exp);color:#fff;font-size:10.5px;font-weight:700;line-height:17px;padding:0 4px;text-align:center}
+.wimg{background-size:cover;background-position:center;background-color:#FFF0D6}
+.wphoto{display:block;width:100%;max-height:240px;object-fit:contain;border-radius:var(--r);background:var(--card);border:1px solid var(--line);margin-bottom:4px}
+.wq{display:flex;gap:10px;align-items:flex-start;padding:9px 0;border-top:1px solid var(--line);font-size:14.5px;line-height:1.4}.wq:first-of-type{border-top:0}
+.wq input{width:20px;height:20px;flex:none;margin-top:1px;accent-color:var(--accent)}
+.why{font-size:15px;line-height:1.5;margin-top:6px;white-space:pre-wrap}
+.wfacts{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px}
+.btn:disabled{opacity:.4}
+.btn.ok{background:var(--inc-bg);color:var(--inc);margin-top:10px}
+.tier{display:grid;grid-template-columns:1fr 1fr;gap:10px;align-items:end}
+.tier label.f{margin-top:12px}
 </style>
 </head>
 <body>
@@ -148,6 +159,7 @@ input[type=datetime-local].in{min-height:48px}
   <button class="tab" data-act="tab" data-tab="home"><svg viewBox="0 0 24 24"><path d="M3 11l9-7 9 7v8.5a1.5 1.5 0 0 1-1.5 1.5H15v-6H9v6H4.5A1.5 1.5 0 0 1 3 19.5z"/></svg>Home</button>
   <button class="tab" data-act="tab" data-tab="tx"><svg viewBox="0 0 24 24"><path d="M6 3h12v18l-3-2-3 2-3-2-3 2z"/><path d="M9 8h6M9 12h6M9 16h3"/></svg>Transactions</button>
   <button class="fab" data-act="add" aria-label="Add transaction">+</button>
+  <button class="tab" data-act="tab" data-tab="wish"><svg viewBox="0 0 24 24"><path d="M12 20s-7.5-4.6-7.5-10.2A4.3 4.3 0 0 1 12 7.2a4.3 4.3 0 0 1 7.5 2.6C19.5 15.4 12 20 12 20z"/></svg>Wishlist</button>
   <button class="tab" data-act="tab" data-tab="stats"><svg viewBox="0 0 24 24"><path d="M5 20v-7M10 20V5M15 20v-9M20 20V9"/></svg>Stats</button>
   <button class="tab" data-act="tab" data-tab="acc"><svg viewBox="0 0 24 24"><rect x="3" y="6" width="18" height="14" rx="3"/><path d="M3 10h18M16 15h2M6 6l9-3 1.5 3"/></svg>Accounts</button>
 </nav>
@@ -155,7 +167,7 @@ input[type=datetime-local].in{min-height:48px}
 <div id="toast" role="status"></div>
 <script>
 'use strict';
-const APP_VERSION='15';
+const APP_VERSION='16';
 /* ---------- helpers ---------- */
 const $=(s,r=document)=>r.querySelector(s), $$=(s,r=document)=>[...r.querySelectorAll(s)];
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -205,9 +217,9 @@ const Store={mode:'idb',db:null,
   set(k,v){if(this.mode==='idb')return new Promise((res,rej)=>{const tx=this.db.transaction('kv','readwrite');tx.objectStore('kv').put(v,k);tx.oncomplete=()=>res();tx.onerror=()=>rej(tx.error)});
     try{localStorage.setItem('pb_'+k,JSON.stringify(v))}catch(e){this.mode='mem'}return Promise.resolve()}
 };
-let S={accounts:[],categories:[],txns:[],settings:{}};
+let S={accounts:[],categories:[],txns:[],settings:{},wish:[]};
 let persistAsked=false;
-async function save(...keys){if(!keys.length)keys=['accounts','categories','txns','settings'];
+async function save(...keys){if(!keys.length)keys=['accounts','categories','txns','settings','wish'];
   try{for(const k of keys)await Store.set(k,S[k])}catch(e){toast('Couldn’t save: '+e.message)}
   if(!persistAsked&&navigator.storage&&navigator.storage.persist){persistAsked=true;navigator.storage.persist().catch(()=>{})}}
 
@@ -241,7 +253,7 @@ function compareMonth(mk){const cur=totals(monthTx(mk)).e;const pm=shiftMonth(mk
   const prev=totals(prevL).e;return{cur,prev,pct:prev>0?(cur-prev)/prev*100:null,same}}
 
 /* ---------- UI state ---------- */
-const UI={tab:'home',txMonth:curMonth(),txType:'all',q:'',searching:false,fAcc:'',fCat:'',fSub:'*',stMonth:curMonth(),stType:'expense',openCat:null,catType:'expense'};
+const UI={tab:'home',txMonth:curMonth(),txType:'all',q:'',searching:false,fAcc:'',fCat:'',fSub:'*',stMonth:curMonth(),stType:'expense',openCat:null,catType:'expense',wHist:''};
 
 /* ---------- pieces ---------- */
 function catSlices(cats,max=5){const top=cats.slice(0,max).map(x=>({name:x.c?x.c.name:'Uncategorised',emoji:x.c?x.c.emoji:'❔',color:x.c?x.c.color:'#D9CFC3',v:x.v}));
@@ -276,7 +288,7 @@ function vHome(){const mk=curMonth(),L=monthTx(mk),T=totals(L),cmp=compareMonth(
   const cats=byCategory(L),parts=catSlices(cats);
   const arrow=cmp.pct==null?'':cmp.pct>0?` <span class="neg">▲ ${Math.round(cmp.pct)}%</span>`:` <span class="pos">▼ ${Math.round(-cmp.pct)}%</span>`;
   return`<div class="top"><div><h1>${S.settings.name?`Hi, ${esc(S.settings.name)}!`:'Hi there!'} 👋</h1><div class="sub">Let’s manage your money</div></div><button class="iconbtn" data-act="settings" aria-label="Settings">⚙️</button></div>
-  ${banners()}
+  ${banners()}${wishHomeCard()}
   <div class="row2"><div class="stat exp"><div class="l">Expenses</div><div class="v">${money(T.e)}</div><div class="s">This month${arrow}</div></div>
   <div class="stat inc"><div class="l">Income</div><div class="v">${money(T.i)}</div><div class="s">This month</div></div></div>
   <button class="card balcard" data-act="tab" data-tab="acc"><span><div class="sub">Total balance · ${act.length} account${act.length===1?'':'s'}</div><div class="v ${net<0?'neg':''}">${money(net)}</div></span><span class="link">›</span></button>
@@ -348,8 +360,9 @@ function vAcc(){const bal=balances(),L=accList(),act=L.filter(a=>!a.archived),ar
    <button class="lrow" data-act="backup"><span class="ic sm" style="background:#E9F4EA">💾</span><span>Back up now<small>${S.settings.lastBackup?'Last backup '+relDays(S.settings.lastBackup):'Never backed up'}</small></span><i>›</i></button>
    <button class="lrow" data-act="import"><span class="ic sm" style="background:#E8EEF6">📥</span><span>Import from Money Manager</span><i>›</i></button>
    <button class="lrow" data-act="cats"><span class="ic sm" style="background:#FDECEA">🏷️</span><span>Categories</span><i>›</i></button></div>`}
-function render(){$('#view').innerHTML=({home:vHome,tx:vTx,stats:vStats,acc:vAcc})[UI.tab]();
-  $$('.tab').forEach(b=>b.classList.toggle('on',b.dataset.tab===UI.tab))}
+function render(){$('#view').innerHTML=({home:vHome,tx:vTx,stats:vStats,acc:vAcc,wish:vWish})[UI.tab]();
+  $$('.tab').forEach(b=>b.classList.toggle('on',b.dataset.tab===UI.tab));
+  const wt=$('.tab[data-tab=wish]'),n=wishDue();let d=$('.tdot',wt);if(n){if(!d){d=document.createElement('span');d.className='tdot';wt.appendChild(d)}d.textContent=n}else if(d)d.remove()}
 
 /* ---------- sheets ---------- */
 function openSheet(html,cls=''){const ov=document.createElement('div');ov.className='ov '+cls;
@@ -409,7 +422,8 @@ function saveTx(){const err=m=>{$('#f-err').textContent=m};
   if(F.batch)t.batch=F.batch;
   if(F.type==='transfer')t.toAccountId=F.toAccountId;else{t.categoryId=F.categoryId;t.sub=F.sub||''}
   const i=S.txns.findIndex(x=>x.id===t.id);if(i>=0)S.txns[i]=t;else S.txns.push(t);
-  sortTx();S.settings.lastAccount=F.accountId;save('txns','settings');closeAll();render();toast(F.id?'Saved':'Added')}
+  let wmsg='';if(F.wishId){const w=wishById(F.wishId);if(w){w.status='bought';w.decidedAt=Date.now();w.txId=t.id;w.paid=amt;wmsg='Bought and added. I’ll ask in 30 days if you’re glad.'}}
+  sortTx();S.settings.lastAccount=F.accountId;save('txns','settings','wish');closeAll();render();toast(wmsg||(F.id?'Saved':'Added'))}
 
 /* ---------- accounts ---------- */
 function openAccView(id){const a=accById(id);if(!a)return;const bal=balances()[id]||0;const L=S.txns.filter(t=>t.accountId===id||t.toAccountId===id);
@@ -589,7 +603,7 @@ const Snap={
   async take(reason){if(!this.ok()||!S.txns.length)return;
     try{const L=await this.list(),now=Date.now();
       L.unshift({id:uid(),at:now,day:localISO(new Date()).slice(0,10),reason,n:S.txns.length,a:S.accounts.length,
-        data:JSON.parse(JSON.stringify({accounts:S.accounts,categories:S.categories,txns:S.txns,settings:S.settings}))});
+        data:JSON.parse(JSON.stringify({accounts:S.accounts,categories:S.categories,txns:S.txns,settings:S.settings,wish:S.wish}))});
       await Store.set('snapshots',this.prune(L));lastSnapAt=now}catch(e){console.warn('snapshot failed',e)}},
   async daily(){if(!this.ok())return;const today=localISO(new Date()).slice(0,10),L=await this.list();
     if(L.length)lastSnapAt=L[0].at;if(!L.some(x=>x.reason==='daily'&&x.day===today))await this.take('daily')}
@@ -604,7 +618,7 @@ async function restoreSnap(id){const x=(await Snap.list()).find(y=>y.id===id);if
   const when=`${dayLabel(x.day)}, ${time12(localISO(new Date(x.at)))}`;
   if(!confirm(`Go back to your data from ${when}?\n\n${x.n} transactions, ${x.a} accounts.\nAnything added or changed since then will be replaced. A copy of what you have now is saved first, so you can undo this.`))return;
   await Snap.take('before restore');const d=x.data;
-  S={accounts:d.accounts,categories:d.categories,txns:d.txns,settings:{...(d.settings||{}),onboarded:true}};sortTx();fixColours();await save();closeAll();render();toast('Restored from '+when)}
+  S={accounts:d.accounts,categories:d.categories,txns:d.txns,settings:{...(d.settings||{}),onboarded:true},wish:Array.isArray(d.wish)?d.wish:S.wish};sortTx();fixColours();await save();closeAll();render();toast('Restored from '+when)}
 
 /* ---------- files: backup, restore, CSV ---------- */
 function pickFile(accept){return new Promise(res=>{const i=document.createElement('input');i.type='file';i.accept=accept;i.style.display='none';
@@ -612,15 +626,15 @@ function pickFile(accept){return new Promise(res=>{const i=document.createElemen
 async function shareOrDownload(blob,name){const file=new File([blob],name,{type:blob.type});
   if(isMobile&&navigator.canShare&&navigator.canShare({files:[file]})){try{await navigator.share({files:[file]});return true}catch(e){if(e.name==='AbortError')return false}}
   const url=URL.createObjectURL(blob),a=document.createElement('a');a.href=url;a.download=name;document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),5000);return true}
-async function doBackup(){if(!S.txns.length&&!S.accounts.length)return toast('Nothing to back up yet');
-  const data={app:'Pocketbook',version:1,exportedAt:new Date().toISOString(),accounts:S.accounts,categories:S.categories,txns:S.txns,settings:S.settings};
+async function doBackup(){if(!S.txns.length&&!S.accounts.length&&!S.wish.length)return toast('Nothing to back up yet');
+  const data={app:'Pocketbook',version:1,exportedAt:new Date().toISOString(),accounts:S.accounts,categories:S.categories,txns:S.txns,settings:S.settings,wish:S.wish};
   const ok=await shareOrDownload(new Blob([JSON.stringify(data)],{type:'application/json'}),`Pocketbook backup ${localISO(new Date()).slice(0,10)}.json`);
   if(ok){S.settings.lastBackup=Date.now();await save('settings');render();toast('Backup saved')}}
 async function doRestore(){const f=await pickFile('.json,application/json');if(!f)return;
   try{const d=JSON.parse(await f.text());if(d.app!=='Pocketbook'||!Array.isArray(d.txns)||!Array.isArray(d.accounts)||!Array.isArray(d.categories))throw new Error('This isn’t a Pocketbook backup file.');
     const when=d.exportedAt?new Date(d.exportedAt).toLocaleString('en-SG'):'an unknown date';
     if(!confirm(`Replace everything on this phone with the backup from ${when}?\n\n${d.txns.length} transactions, ${d.accounts.length} accounts.\nWhat’s on this phone now will be replaced.`))return;
-    await Snap.take('before restore');S={accounts:d.accounts,categories:d.categories,txns:d.txns,settings:{...(d.settings||{}),onboarded:true}};sortTx();fixColours();await save();closeAll();render();toast('Backup restored')}
+    await Snap.take('before restore');S={accounts:d.accounts,categories:d.categories,txns:d.txns,settings:{...(d.settings||{}),onboarded:true},wish:Array.isArray(d.wish)?d.wish:S.wish};sortTx();fixColours();await save();closeAll();render();toast('Backup restored')}
   catch(e){alert('Couldn’t restore: '+e.message)}}
 function doCSV(){if(!S.txns.length)return toast('No transactions to export');
   const q=v=>{v=String(v??'');return/[",\n]/.test(v)?'"'+v.replace(/"/g,'""')+'"':v};
@@ -629,7 +643,7 @@ function doCSV(){if(!S.txns.length)return toast('No transactions to export');
   shareOrDownload(new Blob(['\ufeff'+rows.map(r=>r.map(q).join(',')).join('\n')],{type:'text/csv'}),`Pocketbook transactions ${localISO(new Date()).slice(0,10)}.csv`)}
 function openSettings(){const st=S.settings,li=st.lastImport;
   openSheet(head('Settings')+`<label class="f" style="margin-top:0">Your name</label><input class="in" data-set="name" value="${esc(st.name||'')}" placeholder="Shown in the greeting" autocomplete="off">
-  <div class="sec">Organise</div><div class="card list"><button class="lrow" data-act="cats"><span class="ic sm" style="background:#FDECEA">🏷️</span><span>Categories and subcategories</span><i>›</i></button></div>
+  <div class="sec">Organise</div><div class="card list"><button class="lrow" data-act="cats"><span class="ic sm" style="background:#FDECEA">🏷️</span><span>Categories and subcategories</span><i>›</i></button><button class="lrow" data-act="wishset"><span class="ic sm" style="background:#FFF0D6">⏳</span><span>Wishlist waiting rules</span><i>›</i></button></div>
   <div class="sec">Backup and restore</div><div class="card list">
    <button class="lrow" data-act="backup"><span class="ic sm" style="background:#E9F4EA">💾</span><span>Back up now<small>${st.lastBackup?'Last backup '+relDays(st.lastBackup):'Never backed up'}</small></span><i>›</i></button>
    <button class="lrow" data-act="snaps"><span class="ic sm" style="background:#FFF0D6">🕒</span><span>Automatic backups<small>${lastSnapAt?'Last saved '+relDays(lastSnapAt)+' · kept on this phone':'Saved daily on this phone'}</small></span><i>›</i></button>
@@ -724,6 +738,148 @@ async function undoImport(){const li=S.settings.lastImport;if(!li)return;if(!con
   S.categories=S.categories.filter(c=>!(li.created?.categories||[]).includes(c.id)||used.has(c.id));
   delete S.settings.lastImport;save();closeAll();render();toast('Import undone')}
 
+/* ---------- wishlist: sit on it before you buy it ---------- */
+const WDEF={tiers:[{max:30,days:1},{max:150,days:7},{days:30}],pay:''};
+const WS=()=>{const s=S.settings;if(!s.wish||!Array.isArray(s.wish.tiers))s.wish=JSON.parse(JSON.stringify(WDEF));return s.wish};
+const wishById=id=>S.wish.find(w=>w.id===id);
+const DAY=864e5;
+function waitDaysFor(p){const t=WS().tiers;return p<=t[0].max?t[0].days:p<=t[1].max?t[1].days:t[2].days}
+function workTime(p){const pay=parseFloat(WS().pay);if(!(pay>0)||!(p>0))return'';const h=p/(pay*12/52/40);
+  if(h<1)return`≈ ${Math.max(1,Math.round(h*60))} min of work`;if(h<8)return`≈ ${h<10?(Math.round(h*10)/10):Math.round(h)} hours of work`;
+  const d=h/8;return`≈ ${Math.round(h)} hours of work (${d<10?Math.round(d*10)/10:Math.round(d)} working days)`}
+const wishState=w=>w.status==='bought'||w.status==='skipped'?w.status:(Date.now()>=w.readyAt?'ready':'waiting');
+const needsCheck=w=>w.status==='bought'&&!w.check&&Date.now()-w.decidedAt>=30*DAY;
+const wishDue=()=>S.wish.filter(w=>wishState(w)==='ready'||needsCheck(w)).length;
+function leftText(ms){if(ms<=0)return'Ready to decide';const h=ms/36e5;if(h<1)return`${Math.ceil(ms/6e4)} min left`;
+  if(h<24){const n=Math.ceil(h);return`${n} hour${n===1?'':'s'} left`}const d=Math.ceil(h/24);return`${d} day${d===1?'':'s'} left`}
+function whenText(ts){const d=new Date(ts);return`${dayLabel(localISO(d).slice(0,10))}, ${time12(localISO(d))}`}
+const STORES=[[/shopee/,'Shopee'],[/lazada/,'Lazada'],[/amazon/,'Amazon'],[/taobao|tmall/,'Taobao'],[/carousell/,'Carousell'],[/qoo10/,'Qoo10'],[/uniqlo/,'Uniqlo'],[/apple\./,'Apple'],[/ikea/,'IKEA'],[/temu/,'Temu'],[/shein/,'SHEIN'],[/zalora/,'Zalora'],[/aliexpress/,'AliExpress'],[/tiktok/,'TikTok Shop'],[/challenger/,'Challenger'],[/courts/,'Courts'],[/bestdenki/,'Best Denki'],[/harveynorman/,'Harvey Norman'],[/decathlon/,'Decathlon'],[/sephora/,'Sephora']];
+function storeFrom(url){let h;try{h=new URL(url).hostname.toLowerCase().replace(/^www\.|^m\./,'')}catch(e){return''}
+  for(const[re,n]of STORES)if(re.test(h))return n;const p=h.split('.');const core=p.length>2&&/^(com|co|org|net|gov|edu)$/.test(p[p.length-2])?p[p.length-3]:p[p.length-2]||p[0];
+  return core?core[0].toUpperCase()+core.slice(1):''}
+const safeUrl=u=>/^https?:\/\//i.test(u||'')?u:'';
+async function shrinkPhoto(file,max=520){const url=URL.createObjectURL(file);try{const img=await new Promise((res,rej)=>{const i=new Image();i.onload=()=>res(i);i.onerror=()=>rej(new Error('That image couldn’t be read.'));i.src=url});
+  const k=Math.min(1,max/Math.max(img.width,img.height)),c=document.createElement('canvas');c.width=Math.round(img.width*k);c.height=Math.round(img.height*k);
+  const g=c.getContext('2d');g.fillStyle='#fff';g.fillRect(0,0,c.width,c.height);g.drawImage(img,0,0,c.width,c.height);return c.toDataURL('image/jpeg',.72)}finally{URL.revokeObjectURL(url)}}
+/* spending context for the decision */
+function catContext(cid){const c=catById(cid);if(!c||c.type!=='expense')return'';const mk=curMonth();
+  const sum=m=>round2(S.txns.filter(t=>t.type==='expense'&&t.categoryId===cid&&t.date.startsWith(m)).reduce((s,t)=>s+t.amount,0));
+  const now=sum(mk),prev=[1,2,3].map(i=>sum(shiftMonth(mk,-i))),avg=round2(prev.reduce((s,v)=>s+v,0)/3);
+  return`<div class="card"><div class="sub">${c.emoji} ${esc(c.name)} this month</div><div style="font-size:19px;font-weight:700;margin-top:2px">${money(now)}</div>
+   <div class="sub" style="margin-top:2px">Your usual month: ${money(avg)} <span class="opt">(average of the last 3 months)</span></div></div>`}
+
+function wIcon(w){const c=catById(w.categoryId);return w.photo?`<span class="ic wimg" style="background-image:url('${w.photo}')"></span>`:`<span class="ic" style="background:${c?c.color+'55':'#FFF0D6'}">${c?c.emoji:'🛍️'}</span>`}
+function wRow(w){const st=wishState(w);let sub='',bar='',cls='';
+  if(st==='waiting'){const p=Math.max(0,Math.min(1,(Date.now()-w.added)/Math.max(1,w.readyAt-w.added)));sub=leftText(w.readyAt-Date.now());bar=`<div class="bar"><i style="width:${(p*100).toFixed(1)}%;background:var(--accent)"></i></div>`}
+  else if(st==='ready')sub=`Ready to decide · waited ${Math.max(1,Math.round((Date.now()-w.added)/DAY))} day${Math.round((Date.now()-w.added)/DAY)===1?'':'s'}`;
+  else if(st==='bought'){sub=needsCheck(w)?'Bought a month ago · still glad?':`Bought ${relDays(w.decidedAt)}${w.check==='glad'?' · 😊 glad':w.check==='regret'?' · 😕 regret':''}`;cls='expense'}
+  else{sub=`Skipped ${relDays(w.decidedAt)}`;cls='income'}
+  return`<button class="tx" data-act="wopen" data-id="${w.id}">${wIcon(w)}<span class="m"><div class="t1">${esc(w.name)}</div><div class="t2">${esc([sub,w.store].filter(Boolean).join(' · '))}</div>${bar}</span><span class="r"><div class="amt ${cls}">${money(w.status==='bought'&&w.paid?w.paid:w.price)}</div></span></button>`}
+
+function wishHomeCard(){const r=S.wish.filter(w=>wishState(w)==='ready').length,c=S.wish.filter(needsCheck).length;if(!r&&!c)return'';
+  const msg=[r?`${r} item${r===1?' is':'s are'} ready to decide`:'',c?`${c} purchase${c===1?'':'s'} to check in on`:''].filter(Boolean).join(' and ');
+  return`<button class="card insight" style="background:var(--accent-bg);border-color:#F7D9A4" data-act="tab" data-tab="wish"><span class="e">🛍️</span><div><b>Wishlist</b><div class="sub">${msg}.</div></div></button>`}
+
+function vWish(){const L=S.wish,by=s=>L.filter(w=>wishState(w)===s);
+  const ready=by('ready').sort((a,b)=>a.readyAt-b.readyAt),wait=by('waiting').sort((a,b)=>a.readyAt-b.readyAt),chk=L.filter(needsCheck);
+  const bought=by('bought').sort((a,b)=>b.decidedAt-a.decidedAt),skipped=by('skipped').sort((a,b)=>b.decidedAt-a.decidedAt);
+  const saved=round2(skipped.reduce((s,w)=>s+w.price,0)),pending=round2([...ready,...wait].reduce((s,w)=>s+w.price,0));
+  const glad=bought.filter(w=>w.check==='glad').length,reg=bought.filter(w=>w.check==='regret').length,dec=bought.length+skipped.length;
+  const t=WS().tiers;
+  const how=`<div class="card"><h3>How it works</h3><div class="sub" style="line-height:1.55;margin-top:6px">Add things you want instead of buying them straight away. Each one waits before you can buy it:<br>
+    · Up to ${money(t[0].max)}: ${t[0].days} day${t[0].days==1?'':'s'}<br>· Up to ${money(t[1].max)}: ${t[1].days} days<br>· More than that: ${t[2].days} days<br>
+    When the wait is over, answer four questions to unlock Buy, or skip it. Skipped items add up as money not spent.</div></div>`;
+  const hist=UI.wHist==='bought'?bought:UI.wHist==='skipped'?skipped:[];
+  return`<div class="top"><div><h1>Wishlist</h1><div class="sub">Sit on it before you buy it</div></div><button class="iconbtn" data-act="wishset" aria-label="Wishlist rules">⏳</button></div>
+  <div class="row2"><div class="stat inc"><div class="l">Not spent</div><div class="v">${money(saved)}</div><div class="s">${skipped.length} item${skipped.length===1?'':'s'} skipped</div></div>
+  <div class="stat" style="background:var(--accent-bg);color:var(--accent-t)"><div class="l">On the list</div><div class="v">${money(pending)}</div><div class="s">${ready.length+wait.length} item${ready.length+wait.length===1?'':'s'} waiting</div></div></div>
+  <button class="btn" data-act="wadd">＋ Add to wishlist</button>
+  ${!L.length?how:''}
+  ${ready.length?`<div class="dh"><span>Ready to decide</span><span></span></div><div class="card list">${ready.map(wRow).join('')}</div>`:''}
+  ${chk.length?`<div class="dh"><span>How did it go?</span><span></span></div><div class="card list">${chk.map(wRow).join('')}</div>`:''}
+  ${wait.length?`<div class="dh"><span>Cooling off</span><span></span></div><div class="card list">${wait.map(wRow).join('')}</div>`:''}
+  ${dec?`<div class="card"><div class="card-h"><h3>Your record</h3></div><div class="sumrow"><div><div class="l">Skipped</div><div class="v pos">${Math.round(skipped.length/dec*100)}%</div></div><div><div class="l">Bought</div><div class="v">${bought.length}</div></div><div><div class="l">Glad · Regret</div><div class="v">${glad} · <span class="${reg?'neg':''}">${reg}</span></div></div></div>
+   ${reg?`<p class="hint" style="margin-top:10px">Regretted: ${esc(bought.filter(w=>w.check==='regret').map(w=>w.name).slice(0,3).join(', '))}${reg>3?'…':''}. Worth remembering next time.</p>`:''}</div>
+   <div class="chips filt"><button class="chip ${UI.wHist==='bought'?'on':''}" data-act="whist" data-v="bought">Bought (${bought.length})</button><button class="chip ${UI.wHist==='skipped'?'on':''}" data-act="whist" data-v="skipped">Skipped (${skipped.length})</button></div>
+   ${UI.wHist?(hist.length?`<div class="card list">${hist.map(wRow).join('')}</div>`:'<div class="empty">Nothing here yet.</div>'):''}`:''}`}
+
+/* add / edit */
+let WF=null;
+function openWishEdit(id,pre){const w=id?wishById(id):{name:'',price:'',url:'',store:'',categoryId:'',why:'',photo:''};if(!w)return;Object.assign(w,pre||{});
+  WF={id,photo:w.photo||''};const cats=S.categories.filter(c=>c.type==='expense'&&(!c.hidden||c.id===w.categoryId));
+  const decided=id&&(w.status==='bought'||w.status==='skipped');
+  openSheet(head(id?'Edit wishlist item':'Add to wishlist')+`<div class="wform">
+  <label class="f" style="margin-top:0">What is it?</label><input class="in" id="w-name" value="${esc(w.name)}" placeholder="e.g. Noise-cancelling headphones" autocomplete="off">
+  <label class="f">Price</label><div class="row-e"><span class="in" style="width:auto;flex:none;color:var(--muted)">$</span><input class="in" id="w-price" inputmode="decimal" value="${esc(w.price===''?'':String(w.price))}" placeholder="0.00" autocomplete="off"></div>
+  <p class="hint" id="w-wait"></p>
+  <label class="f">Link <span class="opt">(optional)</span></label><div class="row-e"><input class="in" id="w-url" value="${esc(w.url)}" placeholder="Copy a shop link, then tap Paste" autocomplete="off" autocapitalize="none" spellcheck="false" inputmode="url"><button class="btn ghost sm" style="width:auto;flex:none;padding:11px 14px" data-act="wpaste">Paste</button></div>
+  <label class="f">Shop <span class="opt">(optional)</span></label><input class="in" id="w-store" value="${esc(w.store)}" placeholder="e.g. Shopee" autocomplete="off">
+  <label class="f">Category <span class="opt">(optional)</span></label><select class="in" id="w-cat"><option value="">Choose later</option>${cats.map(c=>`<option value="${c.id}" ${c.id===w.categoryId?'selected':''}>${c.emoji} ${esc(c.name)}</option>`).join('')}</select>
+  <label class="f">Why do I want this?</label><textarea class="in" id="w-why" rows="3" placeholder="Be honest. What problem does it solve? What made you want it right now?">${esc(w.why)}</textarea>
+  <label class="f">Photo or screenshot <span class="opt">(optional)</span></label><div id="w-ph"></div>
+  ${id&&!decided?'<p class="hint">You can change the details, but the wait can only get longer, never shorter.</p>':''}
+  <div class="err" id="w-err"></div><button class="btn" data-act="wsave">${id?'Save changes':'Start the wait'}</button></div>`,'wsheet');drawWPhoto();wWaitHint();
+  if(!id&&!pre)setTimeout(()=>$('#w-name')?.focus(),300)}
+function drawWPhoto(){const b=$('#w-ph');if(!b)return;b.innerHTML=WF.photo?`<img class="wphoto" src="${WF.photo}" alt=""><div class="row2" style="margin-top:6px"><button class="btn ghost sm" data-act="wphoto">Change photo</button><button class="btn ghost sm" data-act="wphotox">Remove</button></div>`
+  :`<button class="btn ghost sm" data-act="wphoto">📷 Add a photo</button>`}
+function wWaitHint(){const h=$('#w-wait');if(!h)return;const p=round2(parseFloat(($('#w-price')?.value||'').replace(/[^0-9.]/g,'')));
+  if(!(p>0)){h.textContent='The wait depends on the price.';return}const d=waitDaysFor(p),wt=workTime(p);
+  h.innerHTML=`⏳ Wait: <b>${d} day${d==1?'':'s'}</b>${wt?` · ${esc(wt)}`:''}`}
+function saveWish(){const err=m=>{$('#w-err').textContent=m};const name=$('#w-name').value.trim(),price=round2(parseFloat($('#w-price').value.replace(/[^0-9.]/g,''))),why=$('#w-why').value.trim();
+  let url=$('#w-url').value.trim();if(url&&!/^https?:\/\//i.test(url))url='https://'+url;
+  if(!name)return err('Say what it is.');if(!(price>0))return err('Enter the price.');if(why.length<3)return err('Write a line about why you want it. This is the point of the wishlist.');
+  const data={name,price,url,store:$('#w-store').value.trim()||(url?storeFrom(url):''),categoryId:$('#w-cat').value,why,photo:WF.photo||''};
+  if(WF.id){const w=wishById(WF.id);Object.assign(w,data);if(wishState(w)==='waiting'||wishState(w)==='ready'){const r=w.added+waitDaysFor(price)*DAY;if(r>w.readyAt&&w.status!=='bought'&&w.status!=='skipped'){w.readyAt=r;w.waitDays=waitDaysFor(price)}}
+    save('wish');closeAll();render();setTimeout(()=>openWish(w.id),260);toast('Saved');return}
+  const now=Date.now(),d=waitDaysFor(price);S.wish.unshift({id:uid(),...data,added:now,waitDays:d,readyAt:now+d*DAY,status:'waiting'});
+  save('wish');closeAll();UI.tab='wish';render();scrollTo(0,0);toast(`Added. Ready to decide in ${d} day${d==1?'':'s'}.`)}
+
+/* item view */
+const WQ=['I still want it, after waiting','I know where it goes and when I’ll use it','It doesn’t duplicate something I already own','It fits this month without eating into savings'];
+function openWish(id){const w=wishById(id);if(!w)return;const st=wishState(w),c=catById(w.categoryId),wt=workTime(w.price),link=safeUrl(w.url);
+  let body='';
+  if(st==='waiting'){const p=Math.max(0,Math.min(1,(Date.now()-w.added)/Math.max(1,w.readyAt-w.added)));
+    body=`<div class="card"><div class="card-h"><h3>Cooling off</h3><span class="pill">${esc(leftText(w.readyAt-Date.now()))}</span></div><div class="bar" style="height:8px"><i style="width:${(p*100).toFixed(1)}%;background:var(--accent)"></i></div>
+     <div class="sub" style="margin-top:8px">Ready to decide on ${esc(whenText(w.readyAt))}. No buying before then. If you still want it, it’ll be here.</div></div>
+     <button class="btn ok" data-act="wskip" data-id="${id}">I don’t need it, skip it now</button>`}
+  else if(st==='ready'){body=`${catContext(w.categoryId)}<div class="card"><div class="card-h"><h3>Time to decide</h3></div><div class="sub" style="margin-bottom:4px">Tick each one that’s true. Buy unlocks when all four are.</div>
+     ${WQ.map((q,i)=>`<label class="wq"><input type="checkbox" data-wq="${i}"><span>${q}</span></label>`).join('')}</div>
+     <button class="btn" id="w-buy" data-act="wbuy" data-id="${id}" disabled>Buy it</button>
+     <button class="btn ok" data-act="wskip" data-id="${id}">Skip it · keep ${money(w.price)}</button>
+     <div class="sec">Not sure yet? Wait longer</div><div class="chips" style="margin-top:8px">${[3,7,14,30].map(d=>`<button class="chip" data-act="wwait" data-id="${id}" data-d="${d}">${d} more days</button>`).join('')}</div>
+     <p class="hint" style="margin-top:12px">Already bought it somewhere? <button class="link" data-act="wbuynolog" data-id="${id}" style="padding:0">Mark as bought without adding a transaction</button></p>`}
+  else if(st==='bought'){const tx=S.txns.find(t=>t.id===w.txId),due=w.decidedAt+30*DAY;
+    body=`<div class="card"><div class="sub">Bought on ${esc(whenText(w.decidedAt))}${w.paid&&w.paid!==w.price?` for ${money(w.paid)}`:''}</div>
+     ${tx?`<button class="link" data-act="txedit" data-id="${tx.id}" style="padding:4px 0 0">View the transaction ›</button>`:''}</div>
+     ${Date.now()>=due||w.check?`<div class="card"><h3>Still glad you bought it?</h3><div class="row2" style="margin-top:10px"><button class="btn ${w.check==='glad'?'':'ghost'} sm" data-act="wcheck" data-id="${id}" data-v="glad">😊 Glad</button><button class="btn ${w.check==='regret'?'danger':'ghost'} sm" style="margin-top:0" data-act="wcheck" data-id="${id}" data-v="regret">😕 Regret it</button></div></div>`
+      :`<p class="hint">I’ll ask on ${esc(dayLabel(localISO(new Date(due)).slice(0,10)))} whether you’re glad you bought it.</p>`}`}
+  else body=`<div class="card insight"><span class="e">🌱</span><div><b>Skipped on ${esc(dayLabel(localISO(new Date(w.decidedAt)).slice(0,10)))}</b><div class="sub">That’s ${money(w.price)} not spent.</div></div></div>
+     <button class="btn ghost" data-act="wrevive" data-id="${id}">Put it back on the list (the wait starts again)</button>`;
+  openSheet(head(esc(w.name))+`${w.photo?`<img class="wphoto" src="${w.photo}" alt="">`:''}
+   <div class="card" style="margin-top:${w.photo?'10px':'0'}"><div class="big">${money(w.price)}</div>${wt?`<div class="sub">${esc(wt)}</div>`:''}
+    <div class="wfacts">${c?`<span class="pill">${c.emoji} ${esc(c.name)}</span>`:''}${w.store?`<span class="pill">${esc(w.store)}</span>`:''}<span class="pill">Added ${esc(relDays(w.added))}</span>${w.extended?`<span class="pill">Waited longer ${w.extended}×</span>`:''}</div>
+    ${link?`<a class="btn ghost sm" style="margin-top:12px;text-align:center;text-decoration:none" href="${esc(link)}" target="_blank" rel="noopener">Open link ↗</a>`:''}</div>
+   <div class="card"><div class="sub">Why I wanted it</div><div class="why">${esc(w.why)||'<span class="sub">No reason written.</span>'}</div></div>
+   ${body}
+   <div class="row2"><button class="btn ghost sm" data-act="wedit" data-id="${id}">Edit</button><button class="btn danger sm" style="margin-top:0" data-act="wdel" data-id="${id}">Delete</button></div>`,'witem')}
+
+/* waiting rules */
+function openWishSet(){const ws=WS(),t=ws.tiers;
+  openSheet(head('Wishlist rules')+`<div class="wsetform"><p class="hint" style="margin:0 2px">How long each item waits before you can buy it. Changes apply to items you add from now on.</p>
+  <div class="card"><div class="tier"><div><label class="f" style="margin-top:0">Up to ($)</label><input class="in" id="ws-m0" inputmode="decimal" value="${t[0].max}"></div><div><label class="f" style="margin-top:0">Wait (days)</label><input class="in" id="ws-d0" inputmode="numeric" value="${t[0].days}"></div></div>
+   <div class="tier"><div><label class="f">Up to ($)</label><input class="in" id="ws-m1" inputmode="decimal" value="${t[1].max}"></div><div><label class="f">Wait (days)</label><input class="in" id="ws-d1" inputmode="numeric" value="${t[1].days}"></div></div>
+   <div class="tier"><div><label class="f">More than that</label><div class="in" style="color:var(--muted)">Anything higher</div></div><div><label class="f">Wait (days)</label><input class="in" id="ws-d2" inputmode="numeric" value="${t[2].days}"></div></div></div>
+  <label class="f">Take-home pay per month <span class="opt">(optional)</span></label><input class="in" id="ws-pay" inputmode="decimal" value="${esc(ws.pay||'')}" placeholder="e.g. 4000">
+  <p class="hint">Used to show each price as hours of work, based on a 40-hour week. Only stored on this phone.</p>
+  <div class="err" id="ws-err"></div><button class="btn" data-act="wsetsave">Save</button>
+  <button class="btn ghost" data-act="wsetreset" style="margin-top:10px">Back to the defaults</button></div>`)}
+function saveWishSet(){const f=$$('.wsetform').pop(),n=id=>parseFloat($('#'+id,f).value.replace(/[^0-9.]/g,'')),err=m=>{$('#ws-err',f).textContent=m};
+  const m0=round2(n('ws-m0')),m1=round2(n('ws-m1')),d=[0,1,2].map(i=>Math.round(n('ws-d'+i)));
+  if(!(m0>0)||!(m1>m0))return err('The second price needs to be higher than the first.');if(d.some(x=>!(x>=1)))return err('Each wait needs to be at least 1 day.');
+  const payRaw=$('#ws-pay',f).value.replace(/[^0-9.]/g,'');
+  S.settings.wish={tiers:[{max:m0,days:d[0]},{max:m1,days:d[1]},{days:d[2]}],pay:payRaw?String(round2(parseFloat(payRaw))):''};
+  save('settings');closeSheet();render();toast('Rules saved')}
+
 /* ---------- welcome ---------- */
 function openWelcome(){openSheet(`<div class="welcome"><img class="logo" src="icons/icon-192.png" alt=""><h2 style="margin:4px 0">Welcome to Pocketbook</h2>
   <p>Track spending by hand, across as many accounts as you like. Everything stays on this phone.</p>
@@ -806,6 +962,27 @@ const A={
   catdel:el=>{const id=el.dataset.id,n=S.txns.filter(t=>t.categoryId===id).length;
     if(n)return alert(`${n} transactions use this category. Tick “Hide from the add screen” instead to keep your history.`);
     if(!confirm('Delete this category?'))return;S.categories=S.categories.filter(c=>c.id!==id);save('categories');closeSheet();drawCats();render()},
+  wadd:()=>openWishEdit(null), wsave:saveWish, wopen:el=>openWish(el.dataset.id), wedit:el=>{closeAll();setTimeout(()=>openWishEdit(el.dataset.id),240)},
+  wishset:openWishSet, wsetsave:saveWishSet, wsetreset:()=>{delete S.settings.wish;save('settings');closeSheet();setTimeout(openWishSet,240);toast('Defaults restored')},
+  whist:el=>{UI.wHist=UI.wHist===el.dataset.v?'':el.dataset.v;render()},
+  wpaste:async()=>{let t='';try{t=await navigator.clipboard.readText()}catch(e){}
+    if(!t){toast('Nothing to paste. Copy the link first, or long-press the box and tap Paste.');$('#w-url')?.focus();return}
+    const m=t.match(/https?:\/\/[^\s<>"]+/i);if(!m){toast('No link found in what you copied');return}
+    $('#w-url').value=m[0];if(!$('#w-store').value.trim())$('#w-store').value=storeFrom(m[0]);
+    const rest=t.replace(m[0],'').replace(/\s+/g,' ').replace(/^(check out|look at|i found)\s+/i,'').replace(/\s*(on|at|from)\s*(shopee|lazada|amazon|carousell)?[\s!:.-]*$/i,'').trim();
+    if(rest&&!$('#w-name').value.trim())$('#w-name').value=rest.slice(0,90)},
+  wphoto:async()=>{const f=await pickFile('image/*');if(!f)return;try{WF.photo=await shrinkPhoto(f);drawWPhoto()}catch(e){toast(e.message)}},
+  wphotox:()=>{WF.photo='';drawWPhoto()},
+  wskip:el=>{const w=wishById(el.dataset.id);if(!w)return;w.status='skipped';w.decidedAt=Date.now();save('wish');closeAll();render();toast(`Skipped. ${money(w.price)} not spent 🌱`)},
+  wrevive:el=>{const w=wishById(el.dataset.id);if(!w)return;const now=Date.now(),d=waitDaysFor(w.price);Object.assign(w,{status:'waiting',added:now,waitDays:d,readyAt:now+d*DAY});delete w.decidedAt;delete w.check;
+    save('wish');closeAll();render();toast(`Back on the list. Ready in ${d} day${d==1?'':'s'}.`)},
+  wwait:el=>{const w=wishById(el.dataset.id),d=+el.dataset.d;if(!w)return;w.readyAt=Date.now()+d*DAY;w.extended=(w.extended||0)+1;save('wish');closeAll();render();toast(`OK. I’ll ask again in ${d} days.`)},
+  wbuy:el=>{const w=wishById(el.dataset.id);if(!w||wishState(w)!=='ready')return;if(!$$('[data-wq]').every(x=>x.checked))return;closeAll();
+    setTimeout(()=>{if(!accList().some(a=>!a.archived)){openTx(null);return}openTx(null);F.amountStr=String(w.price);F.note=w.name;F.wishId=w.id;if(catById(w.categoryId))F.categoryId=w.categoryId;drawTx()},240)},
+  wbuynolog:el=>{const w=wishById(el.dataset.id);if(!w)return;if(!confirm('Mark this as bought without adding a transaction? Add the spending yourself if it isn’t in Pocketbook yet.'))return;
+    w.status='bought';w.decidedAt=Date.now();save('wish');closeAll();render();toast('Marked as bought')},
+  wcheck:el=>{const w=wishById(el.dataset.id);if(!w)return;w.check=el.dataset.v;save('wish');closeAll();render();toast(w.check==='glad'?'Good buy 😊':'Noted. It’ll show in your record.')},
+  wdel:el=>{const w=wishById(el.dataset.id);if(!w||!confirm(`Delete “${w.name}” from your wishlist?${w.status==='skipped'?' It will no longer count as money not spent.':''}`))return;S.wish=S.wish.filter(x=>x!==w);save('wish');closeAll();render();toast('Deleted')},
   sync:openSync, syconnect:syncConnect, synow:()=>syncNow(false),
   sykeycopy:async()=>{const k=SY().key;try{await navigator.clipboard.writeText(k);toast('Key copied')}catch(e){const i=$('#sy-key');i.select();toast('Select and copy the key')}},
   syrefresh:async()=>{try{const j=await callSheet({action:'layout'});SY().layout=j.layout;syncDefaults();await save('settings');closeSheet();setTimeout(openSync,250);toast('Sheet layout refreshed')}catch(e){alert(e.message)}},
@@ -817,8 +994,8 @@ const A={
   snaps:()=>openSnaps(), snaprestore:el=>restoreSnap(el.dataset.id),
   snapnow:async()=>{await Snap.take('manual');closeSheet();setTimeout(openSnaps,250);toast('Copy saved')},
   backup:doBackup, restore:doRestore, csv:doCSV, import:()=>startImport(), impgo:commitImport, undoimport:undoImport,
-  erase:async()=>{if(!confirm('Erase all accounts, categories and transactions on this phone?'))return;if(!confirm('This can’t be undone from here. Have you saved a backup? Tap OK to erase everything.'))return;
-    await Snap.take('before erase');S={accounts:[],categories:seedCategories(),txns:[],settings:{}};save();closeAll();render();setTimeout(openWelcome,300)},
+  erase:async()=>{if(!confirm('Erase all accounts, categories, transactions and your wishlist on this phone?'))return;if(!confirm('This can’t be undone from here. Have you saved a backup? Tap OK to erase everything.'))return;
+    await Snap.take('before erase');S={accounts:[],categories:seedCategories(),txns:[],settings:{},wish:[]};save();closeAll();render();setTimeout(openWelcome,300)},
   wimport:()=>{closeSheet();startImport()},
   wfresh:()=>{if(!S.accounts.length)S.accounts.push({id:uid(),name:'Cash',emoji:'💵',type:'cash',opening:0,archived:false},{id:uid(),name:'Bank account',emoji:'🏦',type:'bank',opening:0,archived:false});
     S.settings.onboarded=true;save();closeSheet();render();toast('Rename or add accounts in the Accounts tab')}
@@ -830,6 +1007,9 @@ const onField=e=>{const el=e.target;
   else if(el.dataset.imp&&IMP){IMP.map[el.dataset.imp]=el.value}
   else if(el.dataset.sym&&e.type==='change'){SY().map[el.dataset.sym][el.dataset.id]=el.value;save('settings')}
   else if(el.hasAttribute&&el.hasAttribute('data-syauto')&&e.type==='change'){SY().auto=el.checked;save('settings')}
+  else if(el.dataset.wq!=null){const b=$('#w-buy');if(b)b.disabled=!$$('[data-wq]').every(x=>x.checked)}
+  else if(el.id==='w-price'){wWaitHint()}
+  else if(el.id==='w-url'&&e.type==='change'){const st=$('#w-store');if(st&&!st.value.trim())st.value=storeFrom(/^https?:/i.test(el.value)?el.value:'https://'+el.value)}
   else if(el.id==='ru-cat'&&e.type==='change'){fillRuleSubs()}
   else if(el.id==='fc'&&e.type==='change'){fillSubFilter('*')}
   else if(el.id==='q'){UI.q=el.value;$('#txlist').innerHTML=txListHTML()}
@@ -842,13 +1022,13 @@ document.addEventListener('input',onField);document.addEventListener('change',on
 
 /* ---------- start ---------- */
 (async function(){await Store.init();
-  const[a,c,t,s]=await Promise.all(['accounts','categories','txns','settings'].map(k=>Store.get(k)));
-  S={accounts:a||[],categories:c&&c.length?c:seedCategories(),txns:t||[],settings:s||{}};sortTx();
+  const[a,c,t,s,w]=await Promise.all(['accounts','categories','txns','settings','wish'].map(k=>Store.get(k)));
+  S={accounts:a||[],categories:c&&c.length?c:seedCategories(),txns:t||[],settings:s||{},wish:Array.isArray(w)?w:[]};sortTx();
   if(!c||!c.length)save('categories');if(fixColours())save('categories','settings');render();
   if(!S.settings.onboarded&&!S.txns.length&&!(isIOS&&!standalone()))setTimeout(openWelcome,350);
   if('serviceWorker'in navigator&&location.protocol.startsWith('http'))navigator.serviceWorker.register('sw.js',{updateViaCache:'none'}).then(r=>{r.update().catch(()=>{});document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible')r.update().catch(()=>{})})}).catch(()=>{});
   setTimeout(()=>Snap.daily(),1200);setTimeout(()=>{if(S.settings.sync&&S.settings.sync.layout){syncDefaults();syncAuto()}},2500);
-  document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible'){Snap.daily();syncAuto()}});
+  document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible'){Snap.daily();syncAuto();if(!$('#sheets .ov'))render()}});
 })();
 </script>
 </body>
