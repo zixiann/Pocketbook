@@ -155,6 +155,7 @@ input[type=datetime-local].in{min-height:48px}
 <div id="toast" role="status"></div>
 <script>
 'use strict';
+const APP_VERSION='14';
 /* ---------- helpers ---------- */
 const $=(s,r=document)=>r.querySelector(s), $$=(s,r=document)=>[...r.querySelectorAll(s)];
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -627,7 +628,7 @@ function openSettings(){const st=S.settings,li=st.lastImport;
    <button class="lrow" data-act="import"><span class="ic sm" style="background:#E8EEF6">📥</span><span>Import from Money Manager<small>Excel (.xlsx) or CSV export</small></span><i>›</i></button>
    ${li?`<button class="lrow" data-act="undoimport"><span class="ic sm" style="background:#FDECEA">↩️</span><span>Undo last import<small>${li.count} transactions, imported ${relDays(li.at)}</small></span><i>›</i></button>`:''}</div>
   <div class="sec">Danger zone</div><div class="card list"><button class="lrow red" data-act="erase"><span class="ic sm" style="background:#FDECEA">🗑️</span><span>Erase all data on this phone</span><i>›</i></button></div>
-  <p class="foot">Everything is stored on this device only${Store.mode==='idb'?'':' (temporary storage in this browser)'}. Back up regularly. Deleting the home-screen icon also deletes its data.</p>`)}
+  <p class="foot">Everything is stored on this device only${Store.mode==='idb'?'':' (temporary storage in this browser)'}. Back up regularly. Deleting the home-screen icon also deletes its data.<br>App version ${APP_VERSION}</p>`)}
 
 /* ---------- Money Manager import ---------- */
 function loadXLSX(){if(window.XLSX)return Promise.resolve();
@@ -832,7 +833,7 @@ document.addEventListener('input',onField);document.addEventListener('change',on
   S={accounts:a||[],categories:c&&c.length?c:seedCategories(),txns:t||[],settings:s||{}};sortTx();
   if(!c||!c.length)save('categories');if(fixColours())save('categories','settings');render();
   if(!S.settings.onboarded&&!S.txns.length&&!(isIOS&&!standalone()))setTimeout(openWelcome,350);
-  if('serviceWorker'in navigator&&location.protocol.startsWith('http'))navigator.serviceWorker.register('sw.js').catch(()=>{});
+  if('serviceWorker'in navigator&&location.protocol.startsWith('http'))navigator.serviceWorker.register('sw.js',{updateViaCache:'none'}).then(r=>{r.update().catch(()=>{});document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible')r.update().catch(()=>{})})}).catch(()=>{});
   setTimeout(()=>Snap.daily(),1200);setTimeout(()=>{if(S.settings.sync&&S.settings.sync.layout){syncDefaults();syncAuto()}},2500);
   document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible'){Snap.daily();syncAuto()}});
 })();

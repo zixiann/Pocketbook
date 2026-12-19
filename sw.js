@@ -1,5 +1,5 @@
 // Pocketbook offline cache. Bump VERSION whenever you upload new files.
-const VERSION = 'pocketbook-v13';
+const VERSION = 'pocketbook-v14';
 const ASSETS = [
   './',
   './index.html',
@@ -28,7 +28,7 @@ self.addEventListener('fetch', e => {
   if (req.mode === 'navigate') {
     // Try the network first so updates arrive; fall back to the cached app when offline.
     e.respondWith(
-      fetch(req)
+      fetch(req, { cache: 'no-cache' }) // always check GitHub for a newer version
         .then(res => { const copy = res.clone(); caches.open(VERSION).then(c => c.put('./index.html', copy)); return res; })
         .catch(() => caches.match('./index.html'))
     );
