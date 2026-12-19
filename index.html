@@ -166,7 +166,7 @@ input[type=datetime-local].in{min-height:48px}
 <div id="toast" role="status"></div>
 <script>
 'use strict';
-const APP_VERSION='17';
+const APP_VERSION='18';
 /* ---------- helpers ---------- */
 const $=(s,r=document)=>r.querySelector(s), $$=(s,r=document)=>[...r.querySelectorAll(s)];
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -810,7 +810,7 @@ function vWish(){const L=S.wish,by=s=>L.filter(w=>wishState(w)===s);
 /* add / edit */
 let WF=null;
 function openWishEdit(id,pre){const w=id?wishById(id):{name:'',price:'',url:'',store:'',categoryId:'',why:'',photo:''};if(!w)return;Object.assign(w,pre||{});
-  WF={id,photo:w.photo||''};const cats=S.categories.filter(c=>c.type==='expense'&&(!c.hidden||c.id===w.categoryId));
+  WF={id,photo:w.photo||'',sub:w.sub||''};const cats=S.categories.filter(c=>c.type==='expense'&&(!c.hidden||c.id===w.categoryId));
   const decided=id&&(w.status==='bought'||w.status==='skipped');
   openSheet(head(id?'Edit wishlist item':'Add to wishlist')+`<div class="wform">
   <label class="f" style="margin-top:0">What is it?</label><input class="in" id="w-name" value="${esc(w.name)}" placeholder="e.g. Noise-cancelling headphones" autocomplete="off">
@@ -819,11 +819,15 @@ function openWishEdit(id,pre){const w=id?wishById(id):{name:'',price:'',url:'',s
   <label class="f">Link <span class="opt">(optional)</span></label><div class="row-e"><input class="in" id="w-url" value="${esc(w.url)}" placeholder="Copy a shop link, then tap Paste" autocomplete="off" autocapitalize="none" spellcheck="false" inputmode="url"><button class="btn ghost sm" style="width:auto;flex:none;padding:11px 14px" data-act="wpaste">Paste</button></div>
   <label class="f">Shop <span class="opt">(optional)</span></label><input class="in" id="w-store" value="${esc(w.store)}" placeholder="e.g. Shopee" autocomplete="off">
   <label class="f">Category <span class="opt">(optional)</span></label><select class="in" id="w-cat"><option value="">Choose later</option>${cats.map(c=>`<option value="${c.id}" ${c.id===w.categoryId?'selected':''}>${c.emoji} ${esc(c.name)}</option>`).join('')}</select>
+  <div id="w-sub-wrap"></div>
   <label class="f">Why do I want this?</label><textarea class="in" id="w-why" rows="3" placeholder="Be honest. What problem does it solve? What made you want it right now?">${esc(w.why)}</textarea>
   <label class="f">Photo or screenshot <span class="opt">(optional)</span></label><div id="w-ph"></div>
   ${id&&!decided?'<p class="hint">You can change the details, but the wait can only get longer, never shorter.</p>':''}
-  <div class="err" id="w-err"></div><button class="btn" data-act="wsave">${id?'Save changes':'Start the wait'}</button></div>`,'wsheet');drawWPhoto();wWaitHint();
+  <div class="err" id="w-err"></div><button class="btn" data-act="wsave">${id?'Save changes':'Start the wait'}</button></div>`,'wsheet');drawWPhoto();wWaitHint();fillWSub();
   if(!id&&!pre)setTimeout(()=>$('#w-name')?.focus(),300)}
+function fillWSub(){const w=$('#w-sub-wrap'),c=catById($('#w-cat')?.value);if(!w)return;
+  if(!c||!c.subs.length){w.innerHTML='';WF.sub='';return}if(WF.sub&&!c.subs.includes(WF.sub))WF.sub='';
+  w.innerHTML=`<label class="f">Subcategory <span class="opt">(optional)</span></label><select class="in" id="w-sub"><option value="">None</option>${c.subs.map(x=>`<option value="${esc(x)}" ${x===WF.sub?'selected':''}>${esc(x)}</option>`).join('')}</select>`}
 function drawWPhoto(){const b=$('#w-ph');if(!b)return;b.innerHTML=WF.photo?`<img class="wphoto" src="${WF.photo}" alt=""><div class="row2" style="margin-top:6px"><button class="btn ghost sm" data-act="wphoto">Change photo</button><button class="btn ghost sm" data-act="wphotox">Remove</button></div>`
   :`<button class="btn ghost sm" data-act="wphoto">📷 Add a photo</button>`}
 function wWaitHint(){const h=$('#w-wait');if(!h)return;const p=round2(parseFloat(($('#w-price')?.value||'').replace(/[^0-9.]/g,'')));
@@ -832,7 +836,7 @@ function wWaitHint(){const h=$('#w-wait');if(!h)return;const p=round2(parseFloat
 function saveWish(){const err=m=>{$('#w-err').textContent=m};const name=$('#w-name').value.trim(),price=round2(parseFloat($('#w-price').value.replace(/[^0-9.]/g,''))),why=$('#w-why').value.trim();
   let url=$('#w-url').value.trim();if(url&&!/^https?:\/\//i.test(url))url='https://'+url;
   if(!name)return err('Say what it is.');if(!(price>0))return err('Enter the price.');if(why.length<3)return err('Write a line about why you want it. This is the point of the wishlist.');
-  const data={name,price,url,store:$('#w-store').value.trim()||(url?storeFrom(url):''),categoryId:$('#w-cat').value,why,photo:WF.photo||''};
+  const data={name,price,url,store:$('#w-store').value.trim()||(url?storeFrom(url):''),categoryId:$('#w-cat').value,sub:$('#w-cat').value?($('#w-sub')?.value||''):'',why,photo:WF.photo||''};
   if(WF.id){const w=wishById(WF.id);Object.assign(w,data);if(wishState(w)==='waiting'||wishState(w)==='ready'){const r=w.added+waitDaysFor(price)*DAY;if(r>w.readyAt&&w.status!=='bought'&&w.status!=='skipped'){w.readyAt=r;w.waitDays=waitDaysFor(price)}}
     save('wish');closeAll();render();setTimeout(()=>openWish(w.id),260);toast('Saved');return}
   const now=Date.now(),d=waitDaysFor(price);S.wish.unshift({id:uid(),...data,added:now,waitDays:d,readyAt:now+d*DAY,status:'waiting'});
@@ -861,7 +865,7 @@ function openWish(id){const w=wishById(id);if(!w)return;const st=wishState(w),c=
      <button class="btn ghost" data-act="wrevive" data-id="${id}">Put it back on the list (the wait starts again)</button>`;
   openSheet(head(esc(w.name))+`${w.photo?`<img class="wphoto" src="${w.photo}" alt="">`:''}
    <div class="card" style="margin-top:${w.photo?'10px':'0'}"><div class="big">${money(w.price)}</div>${wt?`<div class="sub">${esc(wt)}</div>`:''}
-    <div class="wfacts">${c?`<span class="pill">${c.emoji} ${esc(c.name)}</span>`:''}${w.store?`<span class="pill">${esc(w.store)}</span>`:''}<span class="pill">Added ${esc(relDays(w.added))}</span>${w.extended?`<span class="pill">Waited longer ${w.extended}×</span>`:''}</div>
+    <div class="wfacts">${c?`<span class="pill">${c.emoji} ${esc(c.name)}${w.sub?' › '+esc(w.sub):''}</span>`:''}${w.store?`<span class="pill">${esc(w.store)}</span>`:''}<span class="pill">Added ${esc(relDays(w.added))}</span>${w.extended?`<span class="pill">Waited longer ${w.extended}×</span>`:''}</div>
     ${link?`<a class="btn ghost sm" style="margin-top:12px;text-align:center;text-decoration:none" href="${esc(link)}" target="_blank" rel="noopener">Open link ↗</a>`:''}</div>
    <div class="card"><div class="sub">Why I wanted it</div><div class="why">${esc(w.why)||'<span class="sub">No reason written.</span>'}</div></div>
    ${body}
@@ -982,7 +986,7 @@ const A={
     save('wish');closeAll();render();toast(`Back on the list. Ready in ${d} day${d==1?'':'s'}.`)},
   wwait:el=>{const w=wishById(el.dataset.id),d=+el.dataset.d;if(!w)return;w.readyAt=Date.now()+d*DAY;w.extended=(w.extended||0)+1;save('wish');closeAll();render();toast(`OK. I’ll ask again in ${d} days.`)},
   wbuy:el=>{const w=wishById(el.dataset.id);if(!w||wishState(w)!=='ready')return;if(!$$('[data-wq]').every(x=>x.checked))return;closeAll();
-    setTimeout(()=>{if(!accList().some(a=>!a.archived)){openTx(null);return}openTx(null);F.amountStr=String(w.price);F.note=w.name;F.wishId=w.id;if(catById(w.categoryId))F.categoryId=w.categoryId;drawTx()},240)},
+    setTimeout(()=>{if(!accList().some(a=>!a.archived)){openTx(null);return}openTx(null);F.amountStr=String(w.price);F.note=w.name;F.wishId=w.id;if(catById(w.categoryId)){F.categoryId=w.categoryId;F.sub=w.sub||''}drawTx()},240)},
   wbuynolog:el=>{const w=wishById(el.dataset.id);if(!w)return;if(!confirm('Mark this as bought without adding a transaction? Add the spending yourself if it isn’t in Pocketbook yet.'))return;
     w.status='bought';w.decidedAt=Date.now();save('wish');closeAll();render();toast('Marked as bought')},
   wcheck:el=>{const w=wishById(el.dataset.id);if(!w)return;w.check=el.dataset.v;save('wish');closeAll();render();toast(w.check==='glad'?'Good buy 😊':'Noted. It’ll show in your record.')},
@@ -1013,6 +1017,8 @@ const onField=e=>{const el=e.target;
   else if(el.hasAttribute&&el.hasAttribute('data-syauto')&&e.type==='change'){SY().auto=el.checked;save('settings')}
   else if(el.dataset.wq!=null){const b=$('#w-buy');if(b)b.disabled=!$$('[data-wq]').every(x=>x.checked)}
   else if(el.id==='w-price'){wWaitHint()}
+  else if(el.id==='w-cat'&&e.type==='change'){fillWSub()}
+  else if(el.id==='w-sub'){WF.sub=el.value}
   else if(el.id==='w-url'&&e.type==='change'){const st=$('#w-store');if(st&&!st.value.trim())st.value=storeFrom(/^https?:/i.test(el.value)?el.value:'https://'+el.value)}
   else if(el.id==='ru-cat'&&e.type==='change'){fillRuleSubs()}
   else if(el.id==='fc'&&e.type==='change'){fillSubFilter('*')}
