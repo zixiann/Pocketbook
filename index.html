@@ -462,6 +462,37 @@ function saveCat(){const f=$$('.catform').pop(),id=f.dataset.id,name=$('#c-name'
   else S.categories.push({id:uid(),type:f.dataset.type,...data});
   save('categories','txns');if(changed)setTimeout(()=>toast(`Updated ${changed} past transaction${changed===1?'':'s'}`),250);closeSheet();drawCats();render();toast('Category saved')}
 
+/* ---------- automatic in-app backups ---------- */
+const SNAP_LBL={daily:'Daily',manual:'Saved by you','before import':'Before import','before restore':'Before restore','before undo':'Before undoing import','before erase':'Before erasing'};
+const weekKey=day=>{const d=new Date(day+'T00:00');d.setDate(d.getDate()-((d.getDay()+6)%7));return localISO(d).slice(0,10)};
+let lastSnapAt=null;
+const Snap={
+  ok:()=>Store.mode==='idb',
+  async list(){if(!this.ok())return[];return(await Store.get('snapshots'))||[]},
+  prune(L){L.sort((a,b)=>b.at-a.at);const keep=new Set(),days=new Set(),weeks=new Set(),daily=L.filter(x=>x.reason==='daily');
+    for(const x of daily)if(days.size<7&&!days.has(x.day)){days.add(x.day);keep.add(x.id)}
+    for(const x of daily){if(keep.has(x.id))continue;const w=weekKey(x.day);if(weeks.size<4&&!weeks.has(w)&&!days.has(x.day)){weeks.add(w);keep.add(x.id)}}
+    L.filter(x=>x.reason!=='daily').slice(0,5).forEach(x=>keep.add(x.id));return L.filter(x=>keep.has(x.id))},
+  async take(reason){if(!this.ok()||!S.txns.length)return;
+    try{const L=await this.list(),now=Date.now();
+      L.unshift({id:uid(),at:now,day:localISO(new Date()).slice(0,10),reason,n:S.txns.length,a:S.accounts.length,
+        data:JSON.parse(JSON.stringify({accounts:S.accounts,categories:S.categories,txns:S.txns,settings:S.settings}))});
+      await Store.set('snapshots',this.prune(L));lastSnapAt=now}catch(e){console.warn('snapshot failed',e)}},
+  async daily(){if(!this.ok())return;const today=localISO(new Date()).slice(0,10),L=await this.list();
+    if(L.length)lastSnapAt=L[0].at;if(!L.some(x=>x.reason==='daily'&&x.day===today))await this.take('daily')}
+};
+async function openSnaps(){const L=await Snap.list();
+  const row=x=>{const d=new Date(x.at);return`<div class="lrow"><span>${dayLabel(x.day)}, ${time12(localISO(d))}<small>${SNAP_LBL[x.reason]||x.reason} · ${x.n} transactions · ${x.a} accounts</small></span><button class="chip" data-act="snaprestore" data-id="${x.id}">Restore</button></div>`};
+  openSheet(head('Automatic backups')+`<p class="hint" style="margin:0 2px 4px">Pocketbook saves a copy of your data inside the app the first time you open it each day, and before imports, restores and erasing. It keeps the last 7 days, plus one a week for the 4 weeks before that.</p>
+  <p class="hint" style="margin:0 2px">These copies live on this phone with your data. If the phone is lost or the app is deleted, they go too, so still save a backup to Files or iCloud now and then.</p>
+  ${Snap.ok()?(L.length?`<div class="card list">${L.map(row).join('')}</div>`:'<div class="empty">No copies yet. One is saved automatically once you have data.</div>')+`<button class="btn ghost" data-act="snapnow">Save a copy now</button>`
+   :'<div class="empty">Automatic backups aren’t available in this browser.</div>'}`,'snapsheet')}
+async function restoreSnap(id){const x=(await Snap.list()).find(y=>y.id===id);if(!x)return;
+  const when=`${dayLabel(x.day)}, ${time12(localISO(new Date(x.at)))}`;
+  if(!confirm(`Go back to your data from ${when}?\n\n${x.n} transactions, ${x.a} accounts.\nAnything added or changed since then will be replaced. A copy of what you have now is saved first, so you can undo this.`))return;
+  await Snap.take('before restore');const d=x.data;
+  S={accounts:d.accounts,categories:d.categories,txns:d.txns,settings:{...(d.settings||{}),onboarded:true}};sortTx();await save();closeAll();render();toast('Restored from '+when)}
+
 /* ---------- files: backup, restore, CSV ---------- */
 function pickFile(accept){return new Promise(res=>{const i=document.createElement('input');i.type='file';i.accept=accept;i.style.display='none';
   i.onchange=()=>{res(i.files[0]||null);i.remove()};document.body.appendChild(i);i.click()})}
@@ -476,7 +507,7 @@ async function doRestore(){const f=await pickFile('.json,application/json');if(!
   try{const d=JSON.parse(await f.text());if(d.app!=='Pocketbook'||!Array.isArray(d.txns)||!Array.isArray(d.accounts)||!Array.isArray(d.categories))throw new Error('This isn’t a Pocketbook backup file.');
     const when=d.exportedAt?new Date(d.exportedAt).toLocaleString('en-SG'):'an unknown date';
     if(!confirm(`Replace everything on this phone with the backup from ${when}?\n\n${d.txns.length} transactions, ${d.accounts.length} accounts.\nWhat’s on this phone now will be replaced.`))return;
-    S={accounts:d.accounts,categories:d.categories,txns:d.txns,settings:{...(d.settings||{}),onboarded:true}};sortTx();await save();closeAll();render();toast('Backup restored')}
+    await Snap.take('before restore');S={accounts:d.accounts,categories:d.categories,txns:d.txns,settings:{...(d.settings||{}),onboarded:true}};sortTx();await save();closeAll();render();toast('Backup restored')}
   catch(e){alert('Couldn’t restore: '+e.message)}}
 function doCSV(){if(!S.txns.length)return toast('No transactions to export');
   const q=v=>{v=String(v??'');return/[",\n]/.test(v)?'"'+v.replace(/"/g,'""')+'"':v};
@@ -488,7 +519,8 @@ function openSettings(){const st=S.settings,li=st.lastImport;
   <div class="sec">Organise</div><div class="card list"><button class="lrow" data-act="cats"><span class="ic sm" style="background:#FDECEA">🏷️</span><span>Categories and subcategories</span><i>›</i></button></div>
   <div class="sec">Backup and restore</div><div class="card list">
    <button class="lrow" data-act="backup"><span class="ic sm" style="background:#E9F4EA">💾</span><span>Back up now<small>${st.lastBackup?'Last backup '+relDays(st.lastBackup):'Never backed up'}</small></span><i>›</i></button>
-   <button class="lrow" data-act="restore"><span class="ic sm" style="background:#FFF0D6">♻️</span><span>Restore from a backup</span><i>›</i></button>
+   <button class="lrow" data-act="snaps"><span class="ic sm" style="background:#FFF0D6">🕒</span><span>Automatic backups<small>${lastSnapAt?'Last saved '+relDays(lastSnapAt)+' · kept on this phone':'Saved daily on this phone'}</small></span><i>›</i></button>
+   <button class="lrow" data-act="restore"><span class="ic sm" style="background:#FFF0D6">♻️</span><span>Restore from a backup file</span><i>›</i></button>
    <button class="lrow" data-act="csv"><span class="ic sm" style="background:#E8EEF6">📄</span><span>Export transactions as CSV</span><i>›</i></button></div>
   <div class="sec">Import</div><div class="card list">
    <button class="lrow" data-act="import"><span class="ic sm" style="background:#E8EEF6">📥</span><span>Import from Money Manager<small>Excel (.xlsx) or CSV export</small></span><i>›</i></button>
@@ -559,7 +591,7 @@ function drawImport(){const b=$('.impsheet .body');if(!b)return;const R=IMP.rows
   <p class="hint">Check where each Money Manager category should go. Subcategories come across as they are. Transactions that are already in the app are skipped, so importing the same file twice is safe.</p>
   <button class="btn" data-act="impgo">Import ${R.length} transactions</button>`}
 function guessType(n){n=norm(n);return/cash/.test(n)?'cash':/card|visa|master|amex|credit/.test(n)?'card':/grab|paylah|paynow|shopee|wallet|ez-?link|simplygo|youtrip|revolut|wise/.test(n)?'ewallet':/saving/.test(n)?'savings':/invest|endowus|syfe|broker|moomoo|ibkr|tiger|stashaway|cpf|srs/.test(n)?'investment':'bank'}
-function commitImport(){const batch=uid(),created={accounts:[],categories:[]},byName=new Map(S.accounts.map(a=>[key(a.name),a]));
+async function commitImport(){await Snap.take('before import');const batch=uid(),created={accounts:[],categories:[]},byName=new Map(S.accounts.map(a=>[key(a.name),a]));
   const getAcc=name=>{const k=key(name)||'imported';let a=byName.get(k);if(!a){const type=guessType(name);a={id:uid(),name:name||'Imported',emoji:ACC_TYPES[type].emoji,type,opening:0,archived:false};S.accounts.push(a);byName.set(k,a);created.accounts.push(a.id)}return a};
   const sig=t=>[t.type,t.date.slice(0,16),t.amount.toFixed(2),t.accountId,(t.note||'').toLowerCase()].join('|');
   const existing=new Set(S.txns.map(sig)),newCats={};let added=0,dupes=0;const now=Date.now();
@@ -572,7 +604,7 @@ function commitImport(){const batch=uid(),created={accounts:[],categories:[]},by
     if(existing.has(sig(t))){dupes++;continue}S.txns.push(t);added++}
   sortTx();S.settings.lastImport={id:batch,count:added,at:now,created};S.settings.onboarded=true;save();closeAll();UI.tab='tx';UI.txMonth=curMonth();render();
   setTimeout(()=>alert(added===0&&dupes?`Nothing new to import. All ${dupes} transactions are already in the app.`:`Imported ${added} transactions${dupes?`\n${dupes} were already in the app and were skipped`:''}.\n\nTip: save a backup now (Settings → Back up now).`),300)}
-function undoImport(){const li=S.settings.lastImport;if(!li)return;if(!confirm(`Remove the ${li.count} transactions from your last import?`))return;
+async function undoImport(){const li=S.settings.lastImport;if(!li)return;if(!confirm(`Remove the ${li.count} transactions from your last import?`))return;await Snap.take('before undo');
   S.txns=S.txns.filter(t=>t.batch!==li.id);const used=new Set();for(const t of S.txns){used.add(t.accountId);used.add(t.toAccountId);used.add(t.categoryId)}
   S.accounts=S.accounts.filter(a=>!(li.created?.accounts||[]).includes(a.id)||used.has(a.id));
   S.categories=S.categories.filter(c=>!(li.created?.categories||[]).includes(c.id)||used.has(c.id));
@@ -648,9 +680,11 @@ const A={
   catdel:el=>{const id=el.dataset.id,n=S.txns.filter(t=>t.categoryId===id).length;
     if(n)return alert(`${n} transactions use this category. Tick “Hide from the add screen” instead to keep your history.`);
     if(!confirm('Delete this category?'))return;S.categories=S.categories.filter(c=>c.id!==id);save('categories');closeSheet();drawCats();render()},
+  snaps:()=>openSnaps(), snaprestore:el=>restoreSnap(el.dataset.id),
+  snapnow:async()=>{await Snap.take('manual');closeSheet();setTimeout(openSnaps,250);toast('Copy saved')},
   backup:doBackup, restore:doRestore, csv:doCSV, import:()=>startImport(), impgo:commitImport, undoimport:undoImport,
-  erase:()=>{if(!confirm('Erase all accounts, categories and transactions on this phone?'))return;if(!confirm('This can’t be undone. Have you saved a backup? Tap OK to erase everything.'))return;
-    S={accounts:[],categories:seedCategories(),txns:[],settings:{}};save();closeAll();render();setTimeout(openWelcome,300)},
+  erase:async()=>{if(!confirm('Erase all accounts, categories and transactions on this phone?'))return;if(!confirm('This can’t be undone from here. Have you saved a backup? Tap OK to erase everything.'))return;
+    await Snap.take('before erase');S={accounts:[],categories:seedCategories(),txns:[],settings:{}};save();closeAll();render();setTimeout(openWelcome,300)},
   wimport:()=>{closeSheet();startImport()},
   wfresh:()=>{if(!S.accounts.length)S.accounts.push({id:uid(),name:'Cash',emoji:'💵',type:'cash',opening:0,archived:false},{id:uid(),name:'Bank account',emoji:'🏦',type:'bank',opening:0,archived:false});
     S.settings.onboarded=true;save();closeSheet();render();toast('Rename or add accounts in the Accounts tab')}
@@ -675,6 +709,8 @@ document.addEventListener('input',onField);document.addEventListener('change',on
   if(!c||!c.length)save('categories');render();
   if(!S.settings.onboarded&&!S.txns.length&&!(isIOS&&!standalone()))setTimeout(openWelcome,350);
   if('serviceWorker'in navigator&&location.protocol.startsWith('http'))navigator.serviceWorker.register('sw.js').catch(()=>{});
+  setTimeout(()=>Snap.daily(),1200);
+  document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible')Snap.daily()});
 })();
 </script>
 </body>
