@@ -73,7 +73,7 @@ h1{font-size:27px;font-weight:700;margin:6px 0 2px;letter-spacing:-.4px}
 .subs{padding:2px 0 8px 44px}.subs .s{display:flex;justify-content:space-between;font-size:13px;color:var(--muted);padding:3px 0}
 /* tabs */
 #tabs{position:fixed;left:0;right:0;bottom:0;background:rgba(255,255,255,.96);-webkit-backdrop-filter:blur(14px);backdrop-filter:blur(14px);border-top:1px solid var(--line);display:flex;justify-content:space-around;align-items:flex-end;padding:8px 4px calc(var(--sb) + 8px);z-index:20}
-.tab{background:none;border:0;display:flex;flex-direction:column;align-items:center;gap:3px;font-size:11px;color:var(--muted);flex:1;max-width:66px;min-width:0;padding:0}
+.tab{background:none;border:0;display:flex;flex-direction:column;align-items:center;gap:3px;font-size:11px;color:var(--muted);width:66px;padding:0}
 .tab svg{width:24px;height:24px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
 .tab.on{color:var(--text);font-weight:650}.tab.on svg{stroke:var(--accent-d)}
 .fab{width:58px;height:58px;border-radius:50%;background:var(--accent);border:0;color:#fff;font-size:34px;line-height:1;display:flex;align-items:center;justify-content:center;margin-top:-28px;box-shadow:0 6px 16px rgba(247,179,71,.45)}
@@ -159,7 +159,6 @@ input[type=datetime-local].in{min-height:48px}
   <button class="tab" data-act="tab" data-tab="home"><svg viewBox="0 0 24 24"><path d="M3 11l9-7 9 7v8.5a1.5 1.5 0 0 1-1.5 1.5H15v-6H9v6H4.5A1.5 1.5 0 0 1 3 19.5z"/></svg>Home</button>
   <button class="tab" data-act="tab" data-tab="tx"><svg viewBox="0 0 24 24"><path d="M6 3h12v18l-3-2-3 2-3-2-3 2z"/><path d="M9 8h6M9 12h6M9 16h3"/></svg>Transactions</button>
   <button class="fab" data-act="add" aria-label="Add transaction">+</button>
-  <button class="tab" data-act="tab" data-tab="wish"><svg viewBox="0 0 24 24"><path d="M12 20s-7.5-4.6-7.5-10.2A4.3 4.3 0 0 1 12 7.2a4.3 4.3 0 0 1 7.5 2.6C19.5 15.4 12 20 12 20z"/></svg>Wishlist</button>
   <button class="tab" data-act="tab" data-tab="stats"><svg viewBox="0 0 24 24"><path d="M5 20v-7M10 20V5M15 20v-9M20 20V9"/></svg>Stats</button>
   <button class="tab" data-act="tab" data-tab="acc"><svg viewBox="0 0 24 24"><rect x="3" y="6" width="18" height="14" rx="3"/><path d="M3 10h18M16 15h2M6 6l9-3 1.5 3"/></svg>Accounts</button>
 </nav>
@@ -167,7 +166,7 @@ input[type=datetime-local].in{min-height:48px}
 <div id="toast" role="status"></div>
 <script>
 'use strict';
-const APP_VERSION='16';
+const APP_VERSION='17';
 /* ---------- helpers ---------- */
 const $=(s,r=document)=>r.querySelector(s), $$=(s,r=document)=>[...r.querySelectorAll(s)];
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -288,14 +287,15 @@ function vHome(){const mk=curMonth(),L=monthTx(mk),T=totals(L),cmp=compareMonth(
   const cats=byCategory(L),parts=catSlices(cats);
   const arrow=cmp.pct==null?'':cmp.pct>0?` <span class="neg">▲ ${Math.round(cmp.pct)}%</span>`:` <span class="pos">▼ ${Math.round(-cmp.pct)}%</span>`;
   return`<div class="top"><div><h1>${S.settings.name?`Hi, ${esc(S.settings.name)}!`:'Hi there!'} 👋</h1><div class="sub">Let’s manage your money</div></div><button class="iconbtn" data-act="settings" aria-label="Settings">⚙️</button></div>
-  ${banners()}${wishHomeCard()}
+  ${banners()}
   <div class="row2"><div class="stat exp"><div class="l">Expenses</div><div class="v">${money(T.e)}</div><div class="s">This month${arrow}</div></div>
   <div class="stat inc"><div class="l">Income</div><div class="v">${money(T.i)}</div><div class="s">This month</div></div></div>
   <button class="card balcard" data-act="tab" data-tab="acc"><span><div class="sub">Total balance · ${act.length} account${act.length===1?'':'s'}</div><div class="v ${net<0?'neg':''}">${money(net)}</div></span><span class="link">›</span></button>
   <div class="card"><div class="card-h"><h3>Spending overview</h3><span class="pill">${MON[+mk.slice(5)-1]} ${mk.slice(0,4)}</span></div>
   ${cats.length?`<div class="ov-wrap">${donut(parts,T.e,'Total',128)}${legend(parts,T.e)}</div>`:'<div class="empty">No spending yet this month. Tap + to add one.</div>'}</div>
   <div class="card"><div class="card-h"><h3>Recent transactions</h3><button class="link" data-act="tab" data-tab="tx">View all</button></div>
-  ${S.txns.length?`<div class="list">${S.txns.slice(0,5).map(t=>txRow(t)).join('')}</div>`:'<div class="empty">Nothing here yet.</div>'}</div>`}
+  ${S.txns.length?`<div class="list">${S.txns.slice(0,5).map(t=>txRow(t)).join('')}</div>`:'<div class="empty">Nothing here yet.</div>'}</div>
+  ${wishHomeCard()}`}
 function searchText(t){const c=catById(t.categoryId),a=accById(t.accountId),b=accById(t.toAccountId);
   return[t.note,t.desc,t.sub,c&&c.name,a&&a.name,b&&b.name,t.amount.toFixed(2),LBL[t.type]].join(' ').toLowerCase()}
 function txFiltered(){let L=S.txns;const q=UI.q.trim().toLowerCase();
@@ -361,8 +361,8 @@ function vAcc(){const bal=balances(),L=accList(),act=L.filter(a=>!a.archived),ar
    <button class="lrow" data-act="import"><span class="ic sm" style="background:#E8EEF6">📥</span><span>Import from Money Manager</span><i>›</i></button>
    <button class="lrow" data-act="cats"><span class="ic sm" style="background:#FDECEA">🏷️</span><span>Categories</span><i>›</i></button></div>`}
 function render(){$('#view').innerHTML=({home:vHome,tx:vTx,stats:vStats,acc:vAcc,wish:vWish})[UI.tab]();
-  $$('.tab').forEach(b=>b.classList.toggle('on',b.dataset.tab===UI.tab));
-  const wt=$('.tab[data-tab=wish]'),n=wishDue();let d=$('.tdot',wt);if(n){if(!d){d=document.createElement('span');d.className='tdot';wt.appendChild(d)}d.textContent=n}else if(d)d.remove()}
+  $$('.tab').forEach(b=>b.classList.toggle('on',b.dataset.tab===(UI.tab==='wish'?'home':UI.tab)));
+  const wt=$('.tab[data-tab=home]'),n=wishDue();let d=$('.tdot',wt);if(n){if(!d){d=document.createElement('span');d.className='tdot';wt.appendChild(d)}d.textContent=n}else if(d)d.remove()}
 
 /* ---------- sheets ---------- */
 function openSheet(html,cls=''){const ov=document.createElement('div');ov.className='ov '+cls;
@@ -776,9 +776,13 @@ function wRow(w){const st=wishState(w);let sub='',bar='',cls='';
   else{sub=`Skipped ${relDays(w.decidedAt)}`;cls='income'}
   return`<button class="tx" data-act="wopen" data-id="${w.id}">${wIcon(w)}<span class="m"><div class="t1">${esc(w.name)}</div><div class="t2">${esc([sub,w.store].filter(Boolean).join(' · '))}</div>${bar}</span><span class="r"><div class="amt ${cls}">${money(w.status==='bought'&&w.paid?w.paid:w.price)}</div></span></button>`}
 
-function wishHomeCard(){const r=S.wish.filter(w=>wishState(w)==='ready').length,c=S.wish.filter(needsCheck).length;if(!r&&!c)return'';
-  const msg=[r?`${r} item${r===1?' is':'s are'} ready to decide`:'',c?`${c} purchase${c===1?'':'s'} to check in on`:''].filter(Boolean).join(' and ');
-  return`<button class="card insight" style="background:var(--accent-bg);border-color:#F7D9A4" data-act="tab" data-tab="wish"><span class="e">🛍️</span><div><b>Wishlist</b><div class="sub">${msg}.</div></div></button>`}
+function wishHomeCard(){const L=S.wish,ready=L.filter(w=>wishState(w)==='ready'),chk=L.filter(needsCheck),wait=L.filter(w=>wishState(w)==='waiting').sort((a,b)=>a.readyAt-b.readyAt);
+  const saved=round2(L.filter(w=>w.status==='skipped').reduce((s,w)=>s+w.price,0));const due=[...ready,...chk],show=(due.length?due:wait).slice(0,3);
+  const note=due.length?[ready.length?`${ready.length} ready to decide`:'',chk.length?`${chk.length} to check in on`:''].filter(Boolean).join(' · '):wait.length?`${wait.length} cooling off`:'';
+  return`<div class="card"><div class="card-h"><h3>🛍️ Wishlist</h3><button class="link" data-act="tab" data-tab="wish">${L.length?'View all':'Open'}</button></div>
+   ${L.length?`<div class="sub">${note?`<b style="color:${due.length?'var(--accent-t)':'inherit'}">${note}</b> · `:''}${money(saved)} not spent so far</div>
+   ${show.length?`<div class="list" style="margin-top:4px">${show.map(wRow).join('')}</div>`:''}`:'<div class="sub" style="line-height:1.5">Want to buy something? Add it here first and let it wait a while before you decide.</div>'}
+   <button class="btn ghost sm" style="margin-top:10px" data-act="wadd">＋ Add to wishlist</button></div>`}
 
 function vWish(){const L=S.wish,by=s=>L.filter(w=>wishState(w)===s);
   const ready=by('ready').sort((a,b)=>a.readyAt-b.readyAt),wait=by('waiting').sort((a,b)=>a.readyAt-b.readyAt),chk=L.filter(needsCheck);
@@ -790,7 +794,7 @@ function vWish(){const L=S.wish,by=s=>L.filter(w=>wishState(w)===s);
     · Up to ${money(t[0].max)}: ${t[0].days} day${t[0].days==1?'':'s'}<br>· Up to ${money(t[1].max)}: ${t[1].days} days<br>· More than that: ${t[2].days} days<br>
     When the wait is over, answer four questions to unlock Buy, or skip it. Skipped items add up as money not spent.</div></div>`;
   const hist=UI.wHist==='bought'?bought:UI.wHist==='skipped'?skipped:[];
-  return`<div class="top"><div><h1>Wishlist</h1><div class="sub">Sit on it before you buy it</div></div><button class="iconbtn" data-act="wishset" aria-label="Wishlist rules">⏳</button></div>
+  return`<button class="link" data-act="tab" data-tab="home" style="padding:4px 0;margin-top:2px">‹ Home</button><div class="top"><div><h1 style="margin-top:0">Wishlist</h1><div class="sub">Sit on it before you buy it</div></div><button class="iconbtn" data-act="wishset" aria-label="Wishlist rules">⏳</button></div>
   <div class="row2"><div class="stat inc"><div class="l">Not spent</div><div class="v">${money(saved)}</div><div class="s">${skipped.length} item${skipped.length===1?'':'s'} skipped</div></div>
   <div class="stat" style="background:var(--accent-bg);color:var(--accent-t)"><div class="l">On the list</div><div class="v">${money(pending)}</div><div class="s">${ready.length+wait.length} item${ready.length+wait.length===1?'':'s'} waiting</div></div></div>
   <button class="btn" data-act="wadd">＋ Add to wishlist</button>
