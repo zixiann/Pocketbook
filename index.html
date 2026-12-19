@@ -155,7 +155,7 @@ input[type=datetime-local].in{min-height:48px}
 <div id="toast" role="status"></div>
 <script>
 'use strict';
-const APP_VERSION='14';
+const APP_VERSION='15';
 /* ---------- helpers ---------- */
 const $=(s,r=document)=>r.querySelector(s), $$=(s,r=document)=>[...r.querySelectorAll(s)];
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -554,6 +554,7 @@ function openSync(){const sy=SY();if(!sy.key){sy.key=newKey();save('settings')}
    <div class="sec">Accounts → Net Worth Balances</div><div class="card list">${accList().map(accRow).join('')}</div>
    <p class="hint">Several accounts can go to one column; they’re added together. Credit cards sent to a Liabilities column are sent as the amount you owe.</p>
    <button class="btn ghost" data-act="syrefresh">Refresh sheet layout</button>
+   <button class="btn ghost" data-act="sychange" style="margin-top:10px">Change link</button>
    <button class="btn danger" data-act="sydisconnect">Disconnect</button>
    <p class="foot">Only cells without formulas are written, and nothing before ${monthLabel(L.syncFrom)}. Sheet rows that aren’t linked here are left as you typed them.</p>`,'syncsheet')}
 function openSyncRule(){const sy=SY(),cats=S.categories.filter(c=>c.type==='expense'&&c.subs.length);
@@ -563,6 +564,17 @@ function openSyncRule(){const sy=SY(),cats=S.categories.filter(c=>c.type==='expe
    <button class="btn" data-act="syrulesave">Add rule</button></div>`);fillRuleSubs()}
 function fillRuleSubs(){const c=catById($('#ru-cat')?.value),s=$('#ru-sub');if(s&&c)s.innerHTML=c.subs.map(x=>`<option>${esc(x)}</option>`).join('')}
 
+function openSyncChange(){const sy=SY();openSheet(head('Change link')+`<div class="chform">
+  <p class="hint" style="margin:0 2px">Paste the Web app link of the sheet to send to from now on, for example next year’s Budget Tracker. Your key, links and settings stay the same.</p>
+  <label class="f">Web app link</label><input class="in" id="ch-url" value="${esc(sy.url||'')}" autocomplete="off" autocapitalize="none" spellcheck="false">
+  <p class="hint">The new sheet’s script needs the same key: ${esc(sy.key)}</p>
+  <div class="err" id="ch-err"></div><button class="btn" data-act="sychangego">Connect</button></div>`)}
+async function syncChangeGo(){const sy=SY(),f=$$('.chform').pop(),url=$('#ch-url',f).value.trim(),err=$('#ch-err',f);err.textContent='';
+  if(!/^https:\/\/script\.google\.com\/macros\/s\/.+\/exec$/.test(url)){err.textContent='That doesn’t look like a script link. It should start with https://script.google.com/macros/s/ and end with /exec.';return}
+  if(url===sy.url){err.textContent='That’s the link you’re already using.';return}
+  const old=sy.url;sy.url=url;toast('Checking the new sheet…');
+  try{const j=await callSheet({action:'layout'});sy.layout=j.layout;syncDefaults();delete sy.lastSync;delete sy.lastError;await save('settings');closeAll();setTimeout(openSync,250);toast('Now sending to the new sheet')}
+  catch(e){sy.url=old;err.textContent=e.message+' Your old link is still in use.'}}
 /* ---------- automatic in-app backups ---------- */
 const SNAP_LBL={daily:'Daily',manual:'Saved by you','before import':'Before import','before restore':'Before restore','before undo':'Before undoing import','before erase':'Before erasing'};
 const weekKey=day=>{const d=new Date(day+'T00:00');d.setDate(d.getDate()-((d.getDay()+6)%7));return localISO(d).slice(0,10)};
@@ -798,6 +810,7 @@ const A={
   sykeycopy:async()=>{const k=SY().key;try{await navigator.clipboard.writeText(k);toast('Key copied')}catch(e){const i=$('#sy-key');i.select();toast('Select and copy the key')}},
   syrefresh:async()=>{try{const j=await callSheet({action:'layout'});SY().layout=j.layout;syncDefaults();await save('settings');closeSheet();setTimeout(openSync,250);toast('Sheet layout refreshed')}catch(e){alert(e.message)}},
   sydisconnect:()=>{if(!confirm('Disconnect from your Google Sheets? Your links and key are cleared. Nothing in the sheets changes.'))return;delete S.settings.sync;save('settings');closeAll();toast('Disconnected')},
+  sychange:openSyncChange, sychangego:syncChangeGo,
   syruleadd:openSyncRule,
   syrulesave:()=>{const sy=SY(),r={cat:$('#ru-cat').value,sub:$('#ru-sub').value,row:$('#ru-row').value};if(!r.sub)return;sy.map.sub=sy.map.sub.filter(x=>!(x.cat===r.cat&&x.sub===r.sub));sy.map.sub.push(r);save('settings');closeAll();setTimeout(openSync,250)},
   syrulex:el=>{SY().map.sub.splice(+el.dataset.i,1);save('settings');closeSheet();setTimeout(openSync,250)},
