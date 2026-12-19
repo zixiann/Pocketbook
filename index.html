@@ -240,7 +240,7 @@ function compareMonth(mk){const cur=totals(monthTx(mk)).e;const pm=shiftMonth(mk
   const prev=totals(prevL).e;return{cur,prev,pct:prev>0?(cur-prev)/prev*100:null,same}}
 
 /* ---------- UI state ---------- */
-const UI={tab:'home',txMonth:curMonth(),txType:'all',q:'',searching:false,fAcc:'',fCat:'',stMonth:curMonth(),stType:'expense',openCat:null,catType:'expense'};
+const UI={tab:'home',txMonth:curMonth(),txType:'all',q:'',searching:false,fAcc:'',fCat:'',fSub:'*',stMonth:curMonth(),stType:'expense',openCat:null,catType:'expense'};
 
 /* ---------- pieces ---------- */
 function catSlices(cats,max=5){const top=cats.slice(0,max).map(x=>({name:x.c?x.c.name:'Uncategorised',emoji:x.c?x.c.emoji:'❔',color:x.c?x.c.color:'#D9CFC3',v:x.v}));
@@ -287,10 +287,10 @@ function searchText(t){const c=catById(t.categoryId),a=accById(t.accountId),b=ac
   return[t.note,t.desc,t.sub,c&&c.name,a&&a.name,b&&b.name,t.amount.toFixed(2),LBL[t.type]].join(' ').toLowerCase()}
 function txFiltered(){let L=S.txns;const q=UI.q.trim().toLowerCase();
   if(!q)L=L.filter(t=>t.date.startsWith(UI.txMonth));if(UI.txType!=='all')L=L.filter(t=>t.type===UI.txType);
-  if(UI.fAcc)L=L.filter(t=>t.accountId===UI.fAcc||t.toAccountId===UI.fAcc);if(UI.fCat)L=L.filter(t=>t.categoryId===UI.fCat);
+  if(UI.fAcc)L=L.filter(t=>t.accountId===UI.fAcc||t.toAccountId===UI.fAcc);if(UI.fCat)L=L.filter(t=>t.categoryId===UI.fCat);if(UI.fCat&&UI.fSub!=null&&UI.fSub!=='*')L=L.filter(t=>(t.sub||'')===UI.fSub);
   if(q)L=L.filter(t=>searchText(t).includes(q));return L}
 function txListHTML(){const L=txFiltered(),T=totals(L),q=UI.q.trim();
-  const fl=[UI.fAcc&&accById(UI.fAcc)?.name,UI.fCat&&catById(UI.fCat)?.name].filter(Boolean);
+  const fl=[UI.fAcc&&accById(UI.fAcc)?.name,UI.fCat&&catById(UI.fCat)?.name+(UI.fSub!=null&&UI.fSub!=='*'?' › '+(UI.fSub||'No subcategory'):'')].filter(Boolean);
   return`${fl.length?`<div class="sub" style="margin:10px 4px 0">Filtered: ${esc(fl.join(' · '))} · <button class="link" data-act="clearfilter">Clear</button></div>`:''}
   ${q?`<div class="sub" style="margin:10px 4px 0">${L.length} result${L.length===1?'':'s'} across all months${L.length>300?' (showing the newest 300)':''}</div>`:''}
   <div class="card sumrow"><div><div class="l">Income</div><div class="v pos">${money(T.i)}</div></div><div><div class="l">Expenses</div><div class="v neg">${money(T.e)}</div></div><div><div class="l">Net</div><div class="v">${money(T.i-T.e)}</div></div></div>
@@ -360,6 +360,11 @@ function closeSheet(ov){ov=ov||$$('#sheets .ov').pop();if(!ov||ov._closing)retur
 function closeAll(){$$('#sheets .ov').forEach(o=>closeSheet(o))}
 const head=t=>`<div class="ph"><h2>${t}</h2><button class="x" data-act="close" aria-label="Close">✕</button></div>`;
 
+function fillSubFilter(sel){const w=$('#fsub-wrap'),c=catById($('#fc')?.value);if(!w)return;
+  if(!c){w.innerHTML='';return}
+  const used=new Set(S.txns.filter(t=>t.categoryId===c.id).map(t=>t.sub||''));
+  const subs=[...c.subs,...[...used].filter(x=>x&&!c.subs.includes(x))];
+  w.innerHTML=`<label class="f">Subcategory</label><select class="in" id="fs"><option value="*">All subcategories</option>${subs.map(x=>`<option value="${esc(x)}" ${x===sel?'selected':''}>${esc(x)}</option>`).join('')}${used.has('')?`<option value="" ${sel===''?'selected':''}>No subcategory</option>`:''}</select>`}
 /* ---------- add / edit transaction ---------- */
 let F=null;
 function openTx(t){const act=accList().filter(a=>!a.archived);
@@ -719,12 +724,13 @@ const A={
   snooze:()=>{S.settings.backupSnooze=Date.now();save('settings');render()},
   search:()=>{UI.searching=!UI.searching;if(!UI.searching)UI.q='';render();if(UI.searching)$('#q')?.focus()},
   txtype:el=>{UI.txType=el.dataset.v;render()},
-  clearfilter:()=>{UI.fAcc='';UI.fCat='';render()},
+  clearfilter:()=>{UI.fAcc='';UI.fCat='';UI.fSub='*';render()},
   txfilter:()=>{const cats=S.categories;openSheet(head('Filter')+`<label class="f" style="margin-top:0">Account</label><select class="in" id="fa"><option value="">All accounts</option>${accList().map(a=>`<option value="${a.id}" ${a.id===UI.fAcc?'selected':''}>${a.emoji} ${esc(a.name)}${a.archived?' (archived)':''}</option>`).join('')}</select>
     <label class="f">Category</label><select class="in" id="fc"><option value="">All categories</option><optgroup label="Expense">${cats.filter(c=>c.type==='expense').map(c=>`<option value="${c.id}" ${c.id===UI.fCat?'selected':''}>${c.emoji} ${esc(c.name)}</option>`).join('')}</optgroup><optgroup label="Income">${cats.filter(c=>c.type==='income').map(c=>`<option value="${c.id}" ${c.id===UI.fCat?'selected':''}>${c.emoji} ${esc(c.name)}</option>`).join('')}</optgroup></select>
-    <button class="btn" data-act="applyfilter">Apply</button><button class="btn ghost" data-act="resetfilter" style="margin-top:10px">Clear filters</button>`)},
-  applyfilter:()=>{UI.fAcc=$('#fa').value;UI.fCat=$('#fc').value;closeSheet();render()},
-  resetfilter:()=>{UI.fAcc='';UI.fCat='';closeSheet();render()},
+    <div id="fsub-wrap"></div>
+    <button class="btn" data-act="applyfilter">Apply</button><button class="btn ghost" data-act="resetfilter" style="margin-top:10px">Clear filters</button>`);fillSubFilter(UI.fSub)},
+  applyfilter:()=>{UI.fAcc=$('#fa').value;UI.fCat=$('#fc').value;const fs=$('#fs');UI.fSub=UI.fCat&&fs?fs.value:'*';closeSheet();render()},
+  resetfilter:()=>{UI.fAcc='';UI.fCat='';UI.fSub='*';closeSheet();render()},
   mprev:el=>{const k=el.dataset.w==='tx'?'txMonth':'stMonth';UI[k]=shiftMonth(UI[k],-1);UI.openCat=null;render()},
   mnext:el=>{const k=el.dataset.w==='tx'?'txMonth':'stMonth';UI[k]=shiftMonth(UI[k],1);UI.openCat=null;render()},
   sttype:el=>{UI.stType=el.dataset.v;UI.openCat=null;render()},
@@ -811,6 +817,7 @@ const onField=e=>{const el=e.target;
   else if(el.dataset.sym&&e.type==='change'){SY().map[el.dataset.sym][el.dataset.id]=el.value;save('settings')}
   else if(el.hasAttribute&&el.hasAttribute('data-syauto')&&e.type==='change'){SY().auto=el.checked;save('settings')}
   else if(el.id==='ru-cat'&&e.type==='change'){fillRuleSubs()}
+  else if(el.id==='fc'&&e.type==='change'){fillSubFilter('*')}
   else if(el.id==='q'){UI.q=el.value;$('#txlist').innerHTML=txListHTML()}
   else if(el.id==='a-type'&&e.type==='change'){const em=$('#a-emoji');if(Object.values(ACC_TYPES).some(t=>t.emoji===em.value))em.value=ACC_TYPES[el.value].emoji}};
 document.addEventListener('focusin',e=>{if(e.target.matches&&e.target.matches('.txsheet [data-in=note]'))drawNoteAC()});
