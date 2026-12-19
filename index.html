@@ -166,7 +166,7 @@ input[type=datetime-local].in{min-height:48px}
 <div id="toast" role="status"></div>
 <script>
 'use strict';
-const APP_VERSION='26';
+const APP_VERSION='27';
 /* ---------- helpers ---------- */
 const $=(s,r=document)=>r.querySelector(s), $$=(s,r=document)=>[...r.querySelectorAll(s)];
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -287,7 +287,7 @@ function vHome(){const mk=curMonth(),L=monthTx(mk),T=totals(L),cmp=compareMonth(
   const cats=byCategory(L),parts=catSlices(cats);
   const arrow=cmp.pct==null?'':cmp.pct>0?` <span class="neg">▲ ${Math.round(cmp.pct)}%</span>`:` <span class="pos">▼ ${Math.round(-cmp.pct)}%</span>`;
   return`<div class="top"><div><h1>${S.settings.name?`Hi, ${esc(S.settings.name)}!`:'Hi there!'} 👋</h1><div class="sub">Let’s manage your money</div></div><button class="iconbtn" data-act="settings" aria-label="Settings">⚙️</button></div>
-  ${banners()}${cardHomeCard()}${recurHomeCard()}${checkinHomeCard()}${tagHomeCard()}${oweHomeCard()}
+  ${banners()}${yearHomeCard()}${cardHomeCard()}${recurHomeCard()}${checkinHomeCard()}${tagHomeCard()}${oweHomeCard()}
   <div class="row2"><div class="stat exp"><div class="l">Expenses</div><div class="v">${money(T.e)}</div><div class="s">This month${arrow}</div></div>
   <div class="stat inc"><div class="l">Income</div><div class="v">${money(T.i)}</div><div class="s">This month</div></div></div>
   ${budgetHomeCard()}
@@ -346,7 +346,8 @@ function vStats(){const mk=UI.stMonth,L=monthTx(mk),T=totals(L),cmp=compareMonth
    :`<div class="empty">No ${type==='expense'?'spending':'income'} this month.</div>`}</div>
   <div class="card"><div class="card-h"><h3>Daily spending</h3><span class="pill">${MON[+mk.slice(5)-1]}</span></div>${lineChart(daily,mk)}</div>
   <div class="card"><div class="card-h"><h3>Spending, last 6 months</h3></div>${barChart(six)}</div>
-  <button class="btn ghost" data-act="tagspage">🏷️ Spending by tag (trips and events)</button>`}
+  <button class="btn ghost" data-act="yearopen" data-y="">📅 Year in review</button>
+  <button class="btn ghost" data-act="tagspage" style="margin-top:10px">🏷️ Spending by tag (trips and events)</button>`}
 function vAcc(){const bal=balances(),L=accList(),act=L.filter(a=>!a.archived),arch=L.filter(a=>a.archived);
   const total=round2(act.reduce((s,a)=>s+(bal[a.id]||0),0));
   const row=a=>`<button class="lrow" data-act="accview" data-id="${a.id}"><span class="ic sm" style="background:#FFF0D6">${a.emoji}</span><span>${esc(a.name)}<small>${a.type==='card'&&cardInfo(a)?esc(cardRowSub(a)):(ACC_TYPES[a.type]?.label||'Other')}</small></span><b class="${bal[a.id]<0?'neg':''}">${money(bal[a.id]||0)}</b></button>`;
@@ -362,8 +363,8 @@ function vAcc(){const bal=balances(),L=accList(),act=L.filter(a=>!a.archived),ar
    <button class="lrow" data-act="backup"><span class="ic sm" style="background:#E9F4EA">💾</span><span>Back up now<small>${S.settings.lastBackup?'Last backup '+relDays(S.settings.lastBackup):'Never backed up'}</small></span><i>›</i></button>
    <button class="lrow" data-act="import"><span class="ic sm" style="background:#E8EEF6">📥</span><span>Import from Money Manager</span><i>›</i></button>
    <button class="lrow" data-act="cats"><span class="ic sm" style="background:#FDECEA">🏷️</span><span>Categories</span><i>›</i></button></div>`}
-function render(){$('#view').innerHTML=({home:vHome,tx:vTx,stats:vStats,acc:vAcc,wish:vWish,budget:vBudget,recur:vRecur,fav:vFav,tags:vTags,tag:vTag,owe:vOwe})[UI.tab]();
-  $$('.tab').forEach(b=>b.classList.toggle('on',b.dataset.tab===(['wish','budget','recur','fav','tags','tag','owe'].includes(UI.tab)?'home':UI.tab)));
+function render(){$('#view').innerHTML=({home:vHome,tx:vTx,stats:vStats,acc:vAcc,wish:vWish,budget:vBudget,recur:vRecur,fav:vFav,tags:vTags,tag:vTag,owe:vOwe,year:vYear})[UI.tab]();
+  $$('.tab').forEach(b=>b.classList.toggle('on',b.dataset.tab===(['wish','budget','recur','fav','tags','tag','owe'].includes(UI.tab)?'home':UI.tab==='year'?'stats':UI.tab)));
   const wt=$('.tab[data-tab=home]'),n=wishDue()+recDue()+(ckDue()?1:0)+cardDueSoon().length;let d=$('.tdot',wt);if(n){if(!d){d=document.createElement('span');d.className='tdot';wt.appendChild(d)}d.textContent=n}else if(d)d.remove()}
 
 /* ---------- sheets ---------- */
@@ -763,6 +764,64 @@ async function undoImport(){const li=S.settings.lastImport;if(!li)return;if(!con
   delete S.settings.lastImport;save();closeAll();render();toast('Import undone')}
 
 
+/* ---------- year in review ---------- */
+/* money that wasn't really yours (Pay First, Pay back, Claims) is left out so the year shows your own spending */
+const notMine=t=>(t.type==='expense'&&isPayFirst(t.categoryId))||(t.type==='income'&&isRepayCat(t.categoryId));
+const yearTx=y=>S.txns.filter(t=>t.date.startsWith(y+'-')&&!notMine(t));
+function monthBars(vals,hi){const W=320,H=150,T=18,B=22,n=12,max=Math.max(...vals,1),bw=17,gap=(W-n*bw)/(n+1);
+  return`<div class="chart-wrap"><svg viewBox="0 0 ${W} ${H}">${vals.map((v,i)=>{const h=(H-T-B)*v/max,x=gap+i*(bw+gap),y=H-B-h;
+    return`<rect x="${x}" y="${y}" width="${bw}" height="${Math.max(h,1)}" rx="4" fill="${i===hi?'#F7B347':'#F8D9A6'}"/>${i===hi&&v?`<text x="${x+bw/2}" y="${y-5}" text-anchor="middle" class="ax" style="font-weight:700;fill:#2E2A25">$${kfmt(v)}</text>`:''}<text x="${x+bw/2}" y="${H-6}" text-anchor="middle" class="ax">${MON[i][0]}</text>`}).join('')}</svg></div>`}
+const reviewYear=()=>{const d=new Date();return d.getMonth()===0?d.getFullYear()-1:d.getFullYear()};
+function yearHomeCard(){const d=new Date(),m=d.getMonth();if(m!==11&&m!==0)return'';const y=reviewYear();if(yearTx(y).length<20)return'';if(S.settings.yrSeen===y&&m===0&&d.getDate()>15)return'';
+  return`<button class="card insight" style="background:var(--accent-bg);border-color:#F7D9A4" data-act="yearopen" data-y="${y}"><span class="e">🎉</span><div><b>Your ${y} in review</b><div class="sub">Where your money went this year, your biggest buys, habits and what you saved.</div></div></button>`}
+function yearData(y){const L=yearTx(y),T=totals(L),P=yearTx(y-1),TP=totals(P);
+  const months=Array.from({length:12},(_,i)=>round2(totals(L.filter(t=>t.date.slice(5,7)===pad(i+1))).e));
+  const ym=new Date().getFullYear()===y?new Date().getMonth()+1:12,active=months.slice(0,ym);
+  const cats=byCategory(L),catsP=new Map(byCategory(P).map(x=>[x.id,x.v])),inc=byCategory(L,'income');
+  const changes=cats.filter(x=>catsP.get(x.id)>50).map(x=>({...x,prev:catsP.get(x.id),d:round2(x.v-catsP.get(x.id))})).sort((a,b)=>Math.abs(b.d)-Math.abs(a.d)).slice(0,3);
+  const exp=L.filter(t=>t.type==='expense'),big=[...exp].sort((a,b)=>b.amount-a.amount).slice(0,3);
+  const habits=new Map();for(const t of exp){const k=(t.note||'').trim().toLowerCase();if(!k)continue;const e=habits.get(k)||{name:t.note.trim(),n:0,v:0,cat:t.categoryId};e.n++;e.v+=t.amount;habits.set(k,e)}
+  const top=[...habits.values()].filter(h=>h.n>=3).sort((a,b)=>b.n-a.n||b.v-a.v).slice(0,5);
+  const wd=Array(7).fill(0);for(const t of exp){const[yy,mm,dd]=t.date.slice(0,10).split('-').map(Number);wd[new Date(yy,mm-1,dd).getDay()]+=t.amount}
+  const days=new Set(S.txns.filter(t=>t.date.startsWith(y+'-')).map(t=>t.date.slice(0,10))).size;
+  const totalDays=new Date().getFullYear()===y?Math.round((new Date()-new Date(y,0,1))/864e5)+1:(y%4===0?366:365);
+  const skipped=S.wish.filter(w=>w.status==='skipped'&&new Date(w.decidedAt).getFullYear()===y),bought=S.wish.filter(w=>w.status==='bought'&&new Date(w.decidedAt).getFullYear()===y);
+  const trips=S.tags.map(g=>{const tl=tagTx(g.id).filter(t=>t.date.startsWith(y+'-'));return{g,v:round2(totals(tl).e),n:tl.length}}).filter(x=>x.n).sort((a,b)=>b.v-a.v);
+  const lent=round2(S.txns.filter(t=>t.date.startsWith(y+'-')&&t.type==='expense'&&isPayFirst(t.categoryId)).reduce((s,t)=>s+t.amount,0));
+  let bmonths=null;const b=BD();if(b&&+b.year===y){let ok=0,n=0;for(let i=1;i<=ym;i++){const B=budgetMonth(`${y}-${pad(i)}`);if(B&&B.bud>0){n++;if(B.spent<=B.bud)ok++}}if(n)bmonths={ok,n}}
+  return{L,T,TP,months,ym,active,cats,inc,changes,big,top,wd,days,totalDays,skipped,bought,trips,lent,bmonths,n:L.length}}
+function vYear(){const y=UI.year||reviewYear(),D=yearData(y),T=D.T,saved=round2(T.i-T.e),rate=T.i>0?saved/T.i:null;
+  const back=`<button class="link" data-act="tab" data-tab="stats" style="padding:4px 0;margin-top:2px">‹ Stats</button>`;
+  const nav=`<div class="mnav"><button data-act="yearnav" data-d="-1" aria-label="Previous year">‹</button><b>${y}</b><button data-act="yearnav" data-d="1" aria-label="Next year" ${y>=new Date().getFullYear()?'disabled style="opacity:.3"':''}>›</button></div>`;
+  if(!D.n)return`${back}<div class="top"><h1 style="margin-top:0">Year in review</h1></div>${nav}<div class="empty">No transactions in ${y}.</div>`;
+  const partial=new Date().getFullYear()===y&&new Date().getMonth()<11;
+  const pct=(a,b)=>b>0?Math.round((a-b)/b*100):null,pe=pct(T.e,D.TP.e);
+  const hi=D.active.indexOf(Math.max(...D.active)),lo=D.active.indexOf(Math.min(...D.active.filter(v=>v>0)));
+  const avgM=round2(D.active.reduce((s,v)=>s+v,0)/Math.max(1,D.active.filter(v=>v>0).length||1));
+  const parts=catSlices(D.cats,6),wdMax=D.wd.indexOf(Math.max(...D.wd));const WDL=['Sundays','Mondays','Tuesdays','Wednesdays','Thursdays','Fridays','Saturdays'];
+  const stat=(l,v,s,cls='')=>`<div class="stat" style="background:var(--card);border:1px solid var(--line)"><div class="l" style="color:var(--muted)">${l}</div><div class="v ${cls}">${v}</div>${s?`<div class="s" style="color:var(--muted)">${s}</div>`:''}</div>`;
+  return`${back}<div class="top"><div><h1 style="margin-top:0">🎉 Your ${y}</h1><div class="sub">${partial?`So far, up to ${MON[new Date().getMonth()]}`:'Year in review'}</div></div><button class="iconbtn" data-act="yearshare" aria-label="Share summary">↗</button></div>${nav}
+  <div class="card" style="background:var(--accent-bg);border-color:#F7D9A4"><div class="sub" style="color:var(--accent-t)">You spent</div><div class="big">${money(T.e)}</div>
+   <div class="sub">${pe!=null?`${pe>0?`<span class="neg">▲ ${pe}%</span>`:`<span class="pos">▼ ${-pe}%</span>`} vs ${y-1} (${money(D.TP.e)}) · `:''}about ${money(avgM)} a month</div></div>
+  <div class="row2">${stat('Earned',money(T.i),'','pos')}${stat('Saved',money(saved),rate!=null?`${Math.round(rate*100)}% of what came in`:'',saved<0?'neg':'pos')}</div>
+  <div class="card"><div class="card-h"><h3>Month by month</h3></div>${monthBars(D.months,hi)}
+   <div class="sub" style="margin-top:6px">Biggest month: <b>${MONTH[hi]}</b> (${money(D.active[hi])})${lo>=0&&lo!==hi?` · lightest: <b>${MONTH[lo]}</b> (${money(D.active[lo])})`:''}</div></div>
+  <div class="card"><div class="card-h"><h3>Where it went</h3></div><div class="ov-wrap">${donut(parts,T.e,'Spent',128)}${legend(parts,T.e)}</div>
+   ${D.changes.length?`<div style="margin-top:12px;border-top:1px solid var(--line);padding-top:10px"><div class="sub" style="font-weight:650;margin-bottom:4px">Biggest changes from ${y-1}</div>${D.changes.map(x=>`<div class="lg"><span>${x.c?x.c.emoji:''}</span><span class="n">${esc(x.c?x.c.name:'Uncategorised')}</span><span class="${x.d>0?'neg':'pos'}" style="font-weight:650">${x.d>0?'+':'−'}${money(Math.abs(x.d))}</span></div>`).join('')}</div>`:''}</div>
+  ${D.top.length?`<div class="card"><div class="card-h"><h3>Your regulars</h3></div>${D.top.map(h=>{const c=catById(h.cat);return`<div class="lg"><span>${c?c.emoji:'🧾'}</span><span class="n"><b style="font-weight:650">${esc(h.name)}</b> × ${h.n}</span><span style="font-weight:650">${money(h.v)}</span></div>`}).join('')}
+   <div class="sub" style="margin-top:6px">${esc(D.top[0].name)} ${D.top[0].n} times, about ${money(D.top[0].v/D.top[0].n)} each.</div></div>`:''}
+  ${D.big.length?`<div class="card"><div class="card-h"><h3>Biggest buys</h3></div><div class="list">${D.big.map(t=>txRow(t)).join('')}</div></div>`:''}
+  <div class="row2">${stat('You spend most on',WDL[wdMax],`${money(D.wd[wdMax])} across the year`)}${stat('Days logged',`${D.days} / ${D.totalDays}`,`${D.n} transactions`)}</div>
+  ${D.trips.length?`<div class="card"><div class="card-h"><h3>Trips and events</h3></div>${D.trips.slice(0,5).map(x=>`<div class="lg"><span>${x.g.emoji||'🏷️'}</span><span class="n">${esc(x.g.name)}</span><span style="font-weight:650">${money(x.v)}</span></div>`).join('')}</div>`:''}
+  ${D.skipped.length||D.bought.length||D.bmonths||D.lent?`<div class="card"><div class="card-h"><h3>Good habits</h3></div>
+   ${D.skipped.length?`<div class="lg"><span>🌱</span><span class="n">Skipped ${D.skipped.length} wishlist item${D.skipped.length===1?'':'s'}</span><span class="pos" style="font-weight:650">${money(D.skipped.reduce((s,w)=>s+w.price,0))} kept</span></div>`:''}
+   ${D.bmonths?`<div class="lg"><span>🎯</span><span class="n">Stayed within budget</span><span style="font-weight:650">${D.bmonths.ok} of ${D.bmonths.n} months</span></div>`:''}
+   ${D.lent?`<div class="lg"><span>🤝</span><span class="n">Paid first for others</span><span style="font-weight:650">${money(D.lent)}</span></div>`:''}</div>`:''}
+  ${D.inc.length?`<div class="card"><div class="card-h"><h3>Where money came from</h3></div>${D.inc.slice(0,6).map(x=>`<div class="lg"><span>${x.c?x.c.emoji:''}</span><span class="n">${esc(x.c?x.c.name:'Other')}</span><span class="pos" style="font-weight:650">${money(x.v)}</span></div>`).join('')}</div>`:''}
+  <p class="foot">Pay First, Pay back and Claims are left out of spending and income here, since that money wasn’t really yours.${partial?' The year isn’t over yet, so the numbers are still growing.':''}</p>`}
+function yearShareText(y){const D=yearData(y),T=D.T,saved=round2(T.i-T.e);const top=D.cats.slice(0,3).map(x=>`${x.c?x.c.emoji+' '+x.c.name:'Other'} ${money(x.v)}`).join(', ');
+  return`My ${y} with Pocketbook\nSpent ${money(T.e)} · earned ${money(T.i)} · saved ${money(saved)}${T.i>0?` (${Math.round(saved/T.i*100)}%)`:''}\nTop: ${top}${D.top[0]?`\nMost logged: ${D.top[0].name} × ${D.top[0].n}`:''}${D.skipped.length?`\nWishlist: skipped ${D.skipped.length}, kept ${money(D.skipped.reduce((s,w)=>s+w.price,0))}`:''}`}
+
 /* ---------- money owed: who owes me (Pay First / claims), money I owe, splitting bills ---------- */
 const catLike=(type,re)=>S.categories.filter(c=>c.type===type&&re.test(key(c.name)));
 const isPayFirst=id=>{const c=catById(id);return!!c&&c.type==='expense'&&/pay ?first/.test(key(c.name))};
@@ -823,7 +882,7 @@ function personField(){if(F.type==='transfer')return'';const pf=F.type==='expens
   if(F.type==='income'){const open=owedLedger().filter(p=>p.left>0).map(p=>p.name);ppl=[...open,...ppl.filter(n=>!open.some(o=>pkey(o)===pkey(n)))]}
   const cur=F[fld]||'';const L=owedLedger().find(p=>pkey(p.name)===pkey(cur));
   return`<label class="f">${F.type==='expense'?(pf?'Who for?':'Who owes you for this?'):'From'} <span class="opt">${F.type==='expense'?'(they’ll show in Money owed)':'(settles what they owe, oldest first)'}</span></label>
-   <input class="in" data-in="${fld}" value="${esc(cur)}" placeholder="${F.type==='expense'?(isClaimCat(F.categoryId)?'e.g. Work':'e.g. Sook Ning'):'Who paid you back'}" autocomplete="off" autocapitalize="words">
+   <input class="in" data-in="${fld}" value="${esc(cur)}" placeholder="${F.type==='expense'?(isClaimCat(F.categoryId)?'e.g. Work':'e.g. Liv'):'Who paid you back'}" autocomplete="off" autocapitalize="words">
    ${ppl.length?`<div class="chips" style="margin-top:8px">${ppl.slice(0,8).map(n=>`<button class="chip ${pkey(n)===pkey(cur)?'on':''}" data-act="fperson" data-f="${fld}" data-v="${esc(n)}">${esc(n)}</button>`).join('')}</div>`:''}
    ${F.type==='income'&&L&&L.left>0?`<p class="hint">${esc(L.name)} owes ${money(L.left)} right now.</p>`:''}`}
 /* splitting a bill */
@@ -1525,6 +1584,10 @@ const A={
     w.status='bought';w.decidedAt=Date.now();save('wish');closeAll();render();toast('Marked as bought')},
   wcheck:el=>{const w=wishById(el.dataset.id);if(!w)return;w.check=el.dataset.v;save('wish');closeAll();render();toast(w.check==='glad'?'Good buy 😊':'Noted. It’ll show in your record.')},
   wdel:el=>{const w=wishById(el.dataset.id);if(!w||!confirm(`Delete “${w.name}” from your wishlist?${w.status==='skipped'?' It will no longer count as money not spent.':''}`))return;S.wish=S.wish.filter(x=>x!==w);save('wish');closeAll();render();toast('Deleted')},
+  yearopen:el=>{const y=+el.dataset.y||reviewYear();UI.year=y;UI.tab='year';if(S.settings.yrSeen!==y){S.settings.yrSeen=y;save('settings')}render();scrollTo(0,0)},
+  yearnav:el=>{UI.year=(UI.year||reviewYear())+(+el.dataset.d);if(UI.year>new Date().getFullYear())UI.year=new Date().getFullYear();render()},
+  yearshare:async()=>{const txt=yearShareText(UI.year||reviewYear());try{if(navigator.share){await navigator.share({text:txt});return}}catch(e){if(e.name==='AbortError')return}
+    try{await navigator.clipboard.writeText(txt);toast('Summary copied')}catch(e){alert(txt)}},
   owepage:el=>{closeAll();UI.oweSide=el.dataset.v||'in';UI.tab='owe';render();scrollTo(0,0)}, oweside:el=>{UI.oweSide=el.dataset.v;render()},
   owperson:el=>openPerson(el.dataset.p),
   owsettle:el=>{const t=S.txns.find(x=>x.id===el.dataset.id),left=+el.dataset.left;if(!t)return;if(!confirm(`Mark ${money(left)} from “${t.note||'this'}” as settled another way (no money comes into Pocketbook)?`))return;
