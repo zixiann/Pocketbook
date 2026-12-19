@@ -470,6 +470,93 @@ function saveCat(){const f=$$('.catform').pop(),id=f.dataset.id,name=$('#c-name'
   else S.categories.push({id:uid(),type:f.dataset.type,...data});
   save('categories','txns');if(changed)setTimeout(()=>toast(`Updated ${changed} past transaction${changed===1?'':'s'}`),250);closeSheet();drawCats();render();toast('Category saved')}
 
+/* ---------- Google Sheets sync ---------- */
+const SY=()=>S.settings.sync||(S.settings.sync={map:{cat:{},inc:{},acc:{},sub:[]}});
+const shKey=s=>key(s).replace(/\bfd\b/g,'fixed deposit');
+function bestMatch(name,options,aliases=[]){const k=shKey(name);if(!k)return'';
+  let m=options.find(o=>shKey(o)===k);if(m)return m;
+  for(const[re,target]of aliases)if(re.test(k)){m=options.find(o=>shKey(o).includes(target));if(m)return m}
+  m=options.find(o=>{const n=shKey(o);return n.length>3&&k.length>3&&(n.includes(k)||k.includes(n))});return m||''}
+const ALIAS_SPEND=[[/health/,'health'],[/tithe|offering/,'tithes'],[/subscri/,'subscriptions'],[/transport/,'transport']];
+const ALIAS_INC=[[/dividend/,'investment income'],[/interest|cashback|^others?$/,'other'],[/angpao|ang bao/,'angpao'],[/allowance/,'allowance'],[/bonus/,'bonus'],[/side|freelance/,'side income'],[/assurance|gov/,'government assurance']];
+const ALIAS_ACC=[[/posb savings/,'posb passbook'],[/ocbc time deposit/,'ocbc fixed deposit'],[/posb fixed deposit/,'posb fixed deposit'],[/ssb|t bill/,'ssbs'],[/^koi$|playmade|bubble/,'bubble tea'],[/cdc/,'cdc vouchers'],[/youtrip/,'youtrip'],[/grab/,'grabpay']];
+function syncDefaults(){const sy=SY(),L=sy.layout;if(!L)return;const m=sy.map;
+  for(const c of S.categories){
+    if(c.type==='expense'&&!(c.id in m.cat))m.cat[c.id]=/modified bal|pay first/.test(key(c.name))?'':bestMatch(c.name,L.spending,ALIAS_SPEND);
+    if(c.type==='income'&&!(c.id in m.inc))m.inc[c.id]=/salary|modified bal|claims|pay back|petty cash/.test(key(c.name))?'':bestMatch(c.name,L.income,ALIAS_INC)}
+  if(!sy.subDone){const ent=S.categories.find(c=>c.type==='expense'&&key(c.name)==='entertainment'),trav=L.spending.find(r=>key(r)==='travel');
+    if(ent&&trav)for(const s of ent.subs)if(/travel|trip/.test(key(s)))m.sub.push({cat:ent.id,sub:s,row:trav});sy.subDone=true}
+  for(const a of S.accounts)if(!(a.id in m.acc)){
+    if(a.type==='investment'&&!/deposit|ssb|bill/.test(key(a.name))){m.acc[a.id]='';continue}
+    const names=L.accounts.map(x=>x.name);
+    m.acc[a.id]=a.type==='card'?(names.find(n=>/credit card/.test(key(n)))||''):bestMatch(a.name,names,ALIAS_ACC)}}
+function syncMonths(){const sy=SY(),from=sy.layout?.syncFrom||curMonth(),out=[];let m=from;while(m<=curMonth()){out.push(m);m=shiftMonth(m,1)}return out}
+function endBalances(mk){const end=shiftMonth(mk,1)+'-01';const b={};for(const a of S.accounts)b[a.id]=a.opening||0;
+  for(const t of S.txns){if(t.date>=end)continue;if(t.type==='expense')b[t.accountId]-=t.amount;else if(t.type==='income')b[t.accountId]+=t.amount;else{b[t.accountId]-=t.amount;b[t.toAccountId]=(b[t.toAccountId]||0)+t.amount}}return b}
+function buildPayload(){const sy=SY(),m=sy.map,L=sy.layout,P={spending:{},income:{},balances:{}};
+  const spendRows=new Set([...Object.values(m.cat),...m.sub.map(r=>r.row)].filter(Boolean)),incRows=new Set(Object.values(m.inc).filter(Boolean));
+  const accCols=new Set(Object.values(m.acc).filter(Boolean)),liab=new Set(L.accounts.filter(a=>/liabil/i.test(a.group)).map(a=>a.name));
+  for(const mk of syncMonths()){const sp={},inc={};spendRows.forEach(r=>sp[r]=0);incRows.forEach(r=>inc[r]=0);
+    for(const t of S.txns){if(!t.date.startsWith(mk))continue;
+      if(t.type==='expense'){const rule=m.sub.find(r=>r.cat===t.categoryId&&r.sub===t.sub);const row=rule?rule.row:m.cat[t.categoryId];if(row)sp[row]+=t.amount}
+      else if(t.type==='income'){const row=m.inc[t.categoryId];if(row)inc[row]+=t.amount}}
+    const b=endBalances(mk),bal={};accCols.forEach(c=>bal[c]=0);
+    for(const a of S.accounts){const col=m.acc[a.id];if(col)bal[col]+=b[a.id]||0}
+    for(const c in bal){bal[c]=round2(liab.has(c)?-bal[c]:bal[c])}
+    for(const k in sp)sp[k]=round2(sp[k]);for(const k in inc)inc[k]=round2(inc[k]);
+    P.spending[mk]=sp;P.income[mk]=inc;P.balances[mk]=bal}
+  return P}
+async function callSheet(body){const sy=SY();if(!sy.url)throw new Error('Add your script link first.');
+  let res;try{res=await fetch(sy.url,{method:'POST',body:JSON.stringify({key:sy.key,...body})})}catch(e){throw new Error('Couldn’t reach your sheet. Check you’re online and the link is right.')}
+  let j;try{j=await res.json()}catch(e){throw new Error('The link didn’t answer like the Pocketbook script. Check you copied the Web app URL.')}
+  if(!j.ok)throw new Error(j.error||'The sheet refused the request.');return j}
+async function syncConnect(){const sy=SY(),f=$$('.syncform').pop();sy.url=$('#sy-url',f).value.trim();$('#sy-err',f).textContent='';const k=$('#sy-key',f).value.trim();if(k.length<12){$('#sy-err',f).textContent='Use a key of at least 12 characters.';return}sy.key=k;
+  if(!/^https:\/\/script\.google\.com\/macros\/s\/.+\/exec$/.test(sy.url)){$('#sy-err',f).textContent='That doesn’t look like a script link. It should start with https://script.google.com/macros/s/ and end with /exec.';return}
+  toast('Connecting…');try{const j=await callSheet({action:'layout'});sy.layout=j.layout;syncDefaults();await save('settings');closeSheet();setTimeout(openSync,250);toast('Connected to your sheets')}
+  catch(e){$('#sy-err',f).textContent=e.message}}
+async function syncNow(silent){const sy=SY();if(!sy.layout)return;
+  if(!silent)toast('Sending to your sheets…');
+  try{const j=await callSheet({action:'sync',...buildPayload()});sy.lastSync=Date.now();sy.lastResult=j.result;await save('settings');
+    if(!silent){const r=j.result;toast(`Synced: ${r.spending} spending, ${r.income} income and ${r.balances} balance cells`);if($('.syncsheet')){closeSheet();setTimeout(openSync,250)}}}
+  catch(e){if(!silent)alert('Sync failed: '+e.message);sy.lastError=e.message;save('settings')}}
+function syncAuto(){const sy=S.settings.sync;if(!sy||!sy.auto||!sy.layout||!navigator.onLine)return;if(sy.lastSync&&localISO(new Date(sy.lastSync)).slice(0,10)===localISO(new Date()).slice(0,10))return;syncNow(true)}
+function newKey(){const a=new Uint8Array(18);(crypto.getRandomValues?crypto.getRandomValues(a):a.forEach((_,i)=>a[i]=Math.random()*256));return[...a].map(x=>'abcdefghjkmnpqrstuvwxyz23456789'[x%31]).join('')}
+function openSync(){const sy=SY();if(!sy.key){sy.key=newKey();save('settings')}
+  if(!sy.layout){openSheet(head('Google Sheets sync')+`<div class="syncform">
+   <p class="hint" style="margin:0 2px">Sends each month’s totals to your Budget Tracker and Net Worth Tracker. Only totals leave your phone, never individual transactions.</p>
+   <label class="f">1. Your secret key</label><div class="row-e"><input class="in" id="sy-key" value="${esc(sy.key)}" autocomplete="off" autocapitalize="none" spellcheck="false"><button class="btn sm" style="width:auto;padding:0 16px" data-act="sykeycopy">Copy</button></div>
+   <p class="hint">Paste this into the script where it says PASTE-YOUR-KEY-HERE. You can also type your own (at least 12 characters), as long as both match.</p>
+   <label class="f">2. Your script’s Web app link</label><input class="in" id="sy-url" value="${esc(sy.url||'')}" placeholder="https://script.google.com/macros/s/…/exec" autocomplete="off" autocapitalize="none">
+   <div class="err" id="sy-err"></div><button class="btn" data-act="syconnect">Connect</button></div>`,'syncsheet');return}
+  const L=sy.layout,m=sy.map,P=buildPayload(),mk=curMonth(),inMonths=syncMonths().includes(mk);
+  const opt=(list,sel,none='Don’t send')=>`<option value="">${none}</option>`+list.map(x=>`<option value="${esc(x)}" ${x===sel?'selected':''}>${esc(x)}</option>`).join('');
+  const prev=o=>Object.entries(o||{}).filter(([k,v])=>v).sort((a,b)=>b[1]-a[1]).map(([k,v])=>`<div class="s"><span>${esc(k)}</span><span>${money(v)}</span></div>`).join('')||'<div class="s"><span>Nothing yet</span></div>';
+  const catRow=c=>`<div class="maprow"><div class="src">${c.emoji} ${esc(c.name)}</div><select class="in" data-sym="${c.type==='expense'?'cat':'inc'}" data-id="${c.id}">${opt(c.type==='expense'?L.spending:L.income,(c.type==='expense'?m.cat:m.inc)[c.id])}</select></div>`;
+  const accRow=a=>`<div class="maprow"><div class="src">${a.emoji} ${esc(a.name)}${a.archived?' <small>(archived)</small>':''}</div><select class="in" data-sym="acc" data-id="${a.id}">${opt(L.accounts.map(x=>x.name),m.acc[a.id],'Don’t send (keep typing it)')}</select></div>`;
+  openSheet(head('Google Sheets sync')+`
+   <div class="card" style="margin-top:0"><div class="sub">Connected · fills ${monthLabel(L.syncFrom)} onwards</div>
+    <div style="margin-top:4px;font-size:14px">${sy.lastSync?`Last synced ${relDays(sy.lastSync)}, ${time12(localISO(new Date(sy.lastSync)))}`:'Not synced yet'}${sy.lastError&&!sy.lastSync?`<br><span class="neg">${esc(sy.lastError)}</span>`:''}</div>
+    <button class="btn" data-act="synow">Sync now</button>
+    <label class="tog"><input type="checkbox" data-syauto ${sy.auto?'checked':''}> Sync automatically once a day when I open the app</label></div>
+   ${inMonths?`<div class="sec">What ${MONTH[+mk.slice(5)-1]} sends</div><div class="card"><b style="font-size:14px">Monthly Spending</b><div class="subs" style="padding:4px 0 8px">${prev(P.spending[mk])}</div>
+    <b style="font-size:14px">Income</b><div class="subs" style="padding:4px 0 8px">${prev(P.income[mk])}</div>
+    <b style="font-size:14px">Net Worth balances (end of month)</b><div class="subs" style="padding:4px 0 0">${prev(P.balances[mk])}</div></div>`:''}
+   <div class="sec">Expense categories → Monthly Spending</div><div class="card list">${S.categories.filter(c=>c.type==='expense').map(catRow).join('')}</div>
+   <div class="sec">Subcategories sent to a different row</div><div class="card list">${m.sub.map((r,i)=>{const c=catById(r.cat);return`<div class="lrow"><span>${c?c.emoji+' '+esc(c.name):'?'} › ${esc(r.sub)}<small>→ ${esc(r.row)}</small></span><button class="mini" data-act="syrulex" data-i="${i}" aria-label="Remove">✕</button></div>`}).join('')||'<div class="empty" style="padding:12px">None</div>'}</div>
+   <button class="btn ghost sm" style="margin-top:8px" data-act="syruleadd">＋ Add a subcategory rule</button>
+   <div class="sec">Income categories → Income tab <small>(Salary is never sent)</small></div><div class="card list">${S.categories.filter(c=>c.type==='income').map(catRow).join('')}</div>
+   <div class="sec">Accounts → Net Worth Balances</div><div class="card list">${accList().map(accRow).join('')}</div>
+   <p class="hint">Several accounts can go to one column; they’re added together. Credit cards sent to a Liabilities column are sent as the amount you owe.</p>
+   <button class="btn ghost" data-act="syrefresh">Refresh sheet layout</button>
+   <button class="btn danger" data-act="sydisconnect">Disconnect</button>
+   <p class="foot">Only cells without formulas are written, and nothing before ${monthLabel(L.syncFrom)}. Sheet rows that aren’t linked here are left as you typed them.</p>`,'syncsheet')}
+function openSyncRule(){const sy=SY(),cats=S.categories.filter(c=>c.type==='expense'&&c.subs.length);
+  openSheet(head('Subcategory rule')+`<div class="ruleform"><label class="f" style="margin-top:0">Category</label><select class="in" id="ru-cat">${cats.map(c=>`<option value="${c.id}">${c.emoji} ${esc(c.name)}</option>`).join('')}</select>
+   <label class="f">Subcategory</label><select class="in" id="ru-sub"></select>
+   <label class="f">Send to row</label><select class="in" id="ru-row">${sy.layout.spending.map(r=>`<option>${esc(r)}</option>`).join('')}</select>
+   <button class="btn" data-act="syrulesave">Add rule</button></div>`);fillRuleSubs()}
+function fillRuleSubs(){const c=catById($('#ru-cat')?.value),s=$('#ru-sub');if(s&&c)s.innerHTML=c.subs.map(x=>`<option>${esc(x)}</option>`).join('')}
+
 /* ---------- automatic in-app backups ---------- */
 const SNAP_LBL={daily:'Daily',manual:'Saved by you','before import':'Before import','before restore':'Before restore','before undo':'Before undoing import','before erase':'Before erasing'};
 const weekKey=day=>{const d=new Date(day+'T00:00');d.setDate(d.getDate()-((d.getDay()+6)%7));return localISO(d).slice(0,10)};
@@ -530,6 +617,7 @@ function openSettings(){const st=S.settings,li=st.lastImport;
    <button class="lrow" data-act="snaps"><span class="ic sm" style="background:#FFF0D6">🕒</span><span>Automatic backups<small>${lastSnapAt?'Last saved '+relDays(lastSnapAt)+' · kept on this phone':'Saved daily on this phone'}</small></span><i>›</i></button>
    <button class="lrow" data-act="restore"><span class="ic sm" style="background:#FFF0D6">♻️</span><span>Restore from a backup file</span><i>›</i></button>
    <button class="lrow" data-act="csv"><span class="ic sm" style="background:#E8EEF6">📄</span><span>Export transactions as CSV</span><i>›</i></button></div>
+  <div class="sec">Google Sheets</div><div class="card list"><button class="lrow" data-act="sync"><span class="ic sm" style="background:#E9F4EA">📊</span><span>Google Sheets sync<small>${st.sync&&st.sync.layout?(st.sync.lastSync?'Last synced '+relDays(st.sync.lastSync):'Connected'):'Send monthly totals to your trackers'}</small></span><i>›</i></button></div>
   <div class="sec">Import</div><div class="card list">
    <button class="lrow" data-act="import"><span class="ic sm" style="background:#E8EEF6">📥</span><span>Import from Money Manager<small>Excel (.xlsx) or CSV export</small></span><i>›</i></button>
    ${li?`<button class="lrow" data-act="undoimport"><span class="ic sm" style="background:#FDECEA">↩️</span><span>Undo last import<small>${li.count} transactions, imported ${relDays(li.at)}</small></span><i>›</i></button>`:''}</div>
@@ -688,6 +776,13 @@ const A={
   catdel:el=>{const id=el.dataset.id,n=S.txns.filter(t=>t.categoryId===id).length;
     if(n)return alert(`${n} transactions use this category. Tick “Hide from the add screen” instead to keep your history.`);
     if(!confirm('Delete this category?'))return;S.categories=S.categories.filter(c=>c.id!==id);save('categories');closeSheet();drawCats();render()},
+  sync:openSync, syconnect:syncConnect, synow:()=>syncNow(false),
+  sykeycopy:async()=>{const k=SY().key;try{await navigator.clipboard.writeText(k);toast('Key copied')}catch(e){const i=$('#sy-key');i.select();toast('Select and copy the key')}},
+  syrefresh:async()=>{try{const j=await callSheet({action:'layout'});SY().layout=j.layout;syncDefaults();await save('settings');closeSheet();setTimeout(openSync,250);toast('Sheet layout refreshed')}catch(e){alert(e.message)}},
+  sydisconnect:()=>{if(!confirm('Disconnect from your Google Sheets? Your links and key are cleared. Nothing in the sheets changes.'))return;delete S.settings.sync;save('settings');closeAll();toast('Disconnected')},
+  syruleadd:openSyncRule,
+  syrulesave:()=>{const sy=SY(),r={cat:$('#ru-cat').value,sub:$('#ru-sub').value,row:$('#ru-row').value};if(!r.sub)return;sy.map.sub=sy.map.sub.filter(x=>!(x.cat===r.cat&&x.sub===r.sub));sy.map.sub.push(r);save('settings');closeAll();setTimeout(openSync,250)},
+  syrulex:el=>{SY().map.sub.splice(+el.dataset.i,1);save('settings');closeSheet();setTimeout(openSync,250)},
   snaps:()=>openSnaps(), snaprestore:el=>restoreSnap(el.dataset.id),
   snapnow:async()=>{await Snap.take('manual');closeSheet();setTimeout(openSnaps,250);toast('Copy saved')},
   backup:doBackup, restore:doRestore, csv:doCSV, import:()=>startImport(), impgo:commitImport, undoimport:undoImport,
@@ -702,6 +797,9 @@ const onField=e=>{const el=e.target;
   if(el.dataset.in&&F){F[el.dataset.in]=el.value;if(el.dataset.in==='note'&&e.type==='input')drawNoteAC();if(el.dataset.in==='amountStr'){const v=el.value.replace(/[^0-9.]/g,'').replace(/(\..*)\./g,'$1').replace(/^(\d*\.\d{0,2}).*$/,'$1');if(v!==el.value)el.value=v;F.amountStr=v}}
   else if(el.dataset.set){S.settings[el.dataset.set]=el.value.trim();clearTimeout(onField._t);onField._t=setTimeout(()=>{save('settings');render()},300)}
   else if(el.dataset.imp&&IMP){IMP.map[el.dataset.imp]=el.value}
+  else if(el.dataset.sym&&e.type==='change'){SY().map[el.dataset.sym][el.dataset.id]=el.value;save('settings')}
+  else if(el.hasAttribute&&el.hasAttribute('data-syauto')&&e.type==='change'){SY().auto=el.checked;save('settings')}
+  else if(el.id==='ru-cat'&&e.type==='change'){fillRuleSubs()}
   else if(el.id==='q'){UI.q=el.value;$('#txlist').innerHTML=txListHTML()}
   else if(el.id==='a-type'&&e.type==='change'){const em=$('#a-emoji');if(Object.values(ACC_TYPES).some(t=>t.emoji===em.value))em.value=ACC_TYPES[el.value].emoji}};
 document.addEventListener('focusin',e=>{if(e.target.matches&&e.target.matches('.txsheet [data-in=note]'))drawNoteAC()});
@@ -717,8 +815,8 @@ document.addEventListener('input',onField);document.addEventListener('change',on
   if(!c||!c.length)save('categories');if(fixColours())save('categories','settings');render();
   if(!S.settings.onboarded&&!S.txns.length&&!(isIOS&&!standalone()))setTimeout(openWelcome,350);
   if('serviceWorker'in navigator&&location.protocol.startsWith('http'))navigator.serviceWorker.register('sw.js').catch(()=>{});
-  setTimeout(()=>Snap.daily(),1200);
-  document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible')Snap.daily()});
+  setTimeout(()=>Snap.daily(),1200);setTimeout(()=>{if(S.settings.sync&&S.settings.sync.layout){syncDefaults();syncAuto()}},2500);
+  document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible'){Snap.daily();syncAuto()}});
 })();
 </script>
 </body>
