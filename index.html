@@ -166,7 +166,7 @@ input[type=datetime-local].in{min-height:48px}
 <div id="toast" role="status"></div>
 <script>
 'use strict';
-const APP_VERSION='25';
+const APP_VERSION='26';
 /* ---------- helpers ---------- */
 const $=(s,r=document)=>r.querySelector(s), $$=(s,r=document)=>[...r.querySelectorAll(s)];
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -216,9 +216,9 @@ const Store={mode:'idb',db:null,
   set(k,v){if(this.mode==='idb')return new Promise((res,rej)=>{const tx=this.db.transaction('kv','readwrite');tx.objectStore('kv').put(v,k);tx.oncomplete=()=>res();tx.onerror=()=>rej(tx.error)});
     try{localStorage.setItem('pb_'+k,JSON.stringify(v))}catch(e){this.mode='mem'}return Promise.resolve()}
 };
-let S={accounts:[],categories:[],txns:[],settings:{},wish:[],recur:[],fav:[],tags:[]};
+let S={accounts:[],categories:[],txns:[],settings:{},wish:[],recur:[],fav:[],tags:[],iou:[]};
 let persistAsked=false;
-async function save(...keys){if(!keys.length)keys=['accounts','categories','txns','settings','wish','recur','fav','tags'];
+async function save(...keys){if(!keys.length)keys=['accounts','categories','txns','settings','wish','recur','fav','tags','iou'];
   try{for(const k of keys)await Store.set(k,S[k])}catch(e){toast('Couldn’t save: '+e.message)}
   if(!persistAsked&&navigator.storage&&navigator.storage.persist){persistAsked=true;navigator.storage.persist().catch(()=>{})}}
 
@@ -252,7 +252,7 @@ function compareMonth(mk){const cur=totals(monthTx(mk)).e;const pm=shiftMonth(mk
   const prev=totals(prevL).e;return{cur,prev,pct:prev>0?(cur-prev)/prev*100:null,same}}
 
 /* ---------- UI state ---------- */
-const UI={tab:'home',txMonth:curMonth(),txType:'all',q:'',searching:false,fAcc:'',fCat:'',fSub:'*',stMonth:curMonth(),stType:'expense',openCat:null,catType:'expense',wHist:'',bdMonth:curMonth(),fTag:'',tagId:''};
+const UI={tab:'home',txMonth:curMonth(),txType:'all',q:'',searching:false,fAcc:'',fCat:'',fSub:'*',stMonth:curMonth(),stType:'expense',openCat:null,catType:'expense',wHist:'',bdMonth:curMonth(),fTag:'',tagId:'',oweSide:'in'};
 
 /* ---------- pieces ---------- */
 function catSlices(cats,max=5){const top=cats.slice(0,max).map(x=>({name:x.c?x.c.name:'Uncategorised',emoji:x.c?x.c.emoji:'❔',color:x.c?x.c.color:'#D9CFC3',v:x.v}));
@@ -266,7 +266,7 @@ function txRow(t,ctx){const a=accById(t.accountId);let icon,bg,name,sub,sign,cls
   if(t.type==='transfer'){const to=accById(t.toAccountId);icon='🔁';bg='#E8EEF6';name=t.note||'Transfer';sub=`${a?a.name:'?'} → ${to?to.name:'?'}`;
     sign=ctx?(ctx===t.toAccountId?'+':'-'):'';if(ctx)cls=ctx===t.toAccountId?'income':'expense'}
   else{const c=catById(t.categoryId);icon=c?c.emoji:'❔';bg=c?c.color+'55':'#EEE';name=c?c.name:'Uncategorised';
-    sub=[t.note,t.sub,...(t.tags||[]).map(id=>{const g=tagById(id);return g?(g.emoji||'🏷️')+' '+g.name:''})].filter(Boolean).join(' · ')||(a?a.name:'');sign=t.type==='expense'?'-':'+'}
+    sub=[t.note,t.sub,t.owedBy?'for '+t.owedBy:'',t.fromPerson?'from '+t.fromPerson:'',...(t.tags||[]).map(id=>{const g=tagById(id);return g?(g.emoji||'🏷️')+' '+g.name:''})].filter(Boolean).join(' · ')||(a?a.name:'');sign=t.type==='expense'?'-':'+'}
   return`<button class="tx" data-act="txedit" data-id="${t.id}"><span class="ic" style="background:${bg}">${icon}</span><span class="m"><div class="t1">${esc(name)}</div><div class="t2">${esc(sub)}</div></span><span class="r"><div class="amt ${cls}">${sign}${esc(money(t.amount))}</div><div class="t2">${time12(t.date)}</div></span></button>`}
 function grouped(L,ctx){if(!L.length)return'';let out='',i=0;
   while(i<L.length){const d=L[i].date.slice(0,10);const g=[];while(i<L.length&&L[i].date.slice(0,10)===d)g.push(L[i++]);
@@ -287,7 +287,7 @@ function vHome(){const mk=curMonth(),L=monthTx(mk),T=totals(L),cmp=compareMonth(
   const cats=byCategory(L),parts=catSlices(cats);
   const arrow=cmp.pct==null?'':cmp.pct>0?` <span class="neg">▲ ${Math.round(cmp.pct)}%</span>`:` <span class="pos">▼ ${Math.round(-cmp.pct)}%</span>`;
   return`<div class="top"><div><h1>${S.settings.name?`Hi, ${esc(S.settings.name)}!`:'Hi there!'} 👋</h1><div class="sub">Let’s manage your money</div></div><button class="iconbtn" data-act="settings" aria-label="Settings">⚙️</button></div>
-  ${banners()}${cardHomeCard()}${recurHomeCard()}${checkinHomeCard()}${tagHomeCard()}
+  ${banners()}${cardHomeCard()}${recurHomeCard()}${checkinHomeCard()}${tagHomeCard()}${oweHomeCard()}
   <div class="row2"><div class="stat exp"><div class="l">Expenses</div><div class="v">${money(T.e)}</div><div class="s">This month${arrow}</div></div>
   <div class="stat inc"><div class="l">Income</div><div class="v">${money(T.i)}</div><div class="s">This month</div></div></div>
   ${budgetHomeCard()}
@@ -298,7 +298,7 @@ function vHome(){const mk=curMonth(),L=monthTx(mk),T=totals(L),cmp=compareMonth(
   ${S.txns.length?`<div class="list">${S.txns.slice(0,5).map(t=>txRow(t)).join('')}</div>`:'<div class="empty">Nothing here yet.</div>'}</div>
   ${wishHomeCard()}`}
 function searchText(t){const c=catById(t.categoryId),a=accById(t.accountId),b=accById(t.toAccountId);
-  return[...(t.tags||[]).map(id=>tagById(id)?.name||''),t.note,t.desc,t.sub,c&&c.name,a&&a.name,b&&b.name,t.amount.toFixed(2),LBL[t.type]].join(' ').toLowerCase()}
+  return[t.owedBy,t.fromPerson,...(t.tags||[]).map(id=>tagById(id)?.name||''),t.note,t.desc,t.sub,c&&c.name,a&&a.name,b&&b.name,t.amount.toFixed(2),LBL[t.type]].join(' ').toLowerCase()}
 function txFiltered(){let L=S.txns;const q=UI.q.trim().toLowerCase();
   if(!q&&!UI.fTag)L=L.filter(t=>t.date.startsWith(UI.txMonth));if(UI.fTag)L=L.filter(t=>t.tags&&t.tags.includes(UI.fTag));if(UI.txType!=='all')L=L.filter(t=>t.type===UI.txType);
   if(UI.fAcc)L=L.filter(t=>t.accountId===UI.fAcc||t.toAccountId===UI.fAcc);if(UI.fCat)L=L.filter(t=>t.categoryId===UI.fCat);if(UI.fCat&&UI.fSub!=null&&UI.fSub!=='*')L=L.filter(t=>(t.sub||'')===UI.fSub);
@@ -362,8 +362,8 @@ function vAcc(){const bal=balances(),L=accList(),act=L.filter(a=>!a.archived),ar
    <button class="lrow" data-act="backup"><span class="ic sm" style="background:#E9F4EA">💾</span><span>Back up now<small>${S.settings.lastBackup?'Last backup '+relDays(S.settings.lastBackup):'Never backed up'}</small></span><i>›</i></button>
    <button class="lrow" data-act="import"><span class="ic sm" style="background:#E8EEF6">📥</span><span>Import from Money Manager</span><i>›</i></button>
    <button class="lrow" data-act="cats"><span class="ic sm" style="background:#FDECEA">🏷️</span><span>Categories</span><i>›</i></button></div>`}
-function render(){$('#view').innerHTML=({home:vHome,tx:vTx,stats:vStats,acc:vAcc,wish:vWish,budget:vBudget,recur:vRecur,fav:vFav,tags:vTags,tag:vTag})[UI.tab]();
-  $$('.tab').forEach(b=>b.classList.toggle('on',b.dataset.tab===(['wish','budget','recur','fav','tags','tag'].includes(UI.tab)?'home':UI.tab)));
+function render(){$('#view').innerHTML=({home:vHome,tx:vTx,stats:vStats,acc:vAcc,wish:vWish,budget:vBudget,recur:vRecur,fav:vFav,tags:vTags,tag:vTag,owe:vOwe})[UI.tab]();
+  $$('.tab').forEach(b=>b.classList.toggle('on',b.dataset.tab===(['wish','budget','recur','fav','tags','tag','owe'].includes(UI.tab)?'home':UI.tab)));
   const wt=$('.tab[data-tab=home]'),n=wishDue()+recDue()+(ckDue()?1:0)+cardDueSoon().length;let d=$('.tdot',wt);if(n){if(!d){d=document.createElement('span');d.className='tdot';wt.appendChild(d)}d.textContent=n}else if(d)d.remove()}
 
 /* ---------- sheets ---------- */
@@ -408,11 +408,12 @@ function drawTx(){const b=$('.txsheet .body');if(!b)return;const cats=S.categori
   ${F.type==='transfer'?`<label class="f">From</label><select class="in" data-in="accountId">${opts(F.accountId)}</select><label class="f">To</label><select class="in" data-in="toAccountId">${opts(F.toAccountId,'Choose an account')}</select>`
   :`<label class="f">Category</label><div class="cats">${cats.map(x=>`<button class="cat ${x.id===F.categoryId?'on':''}" data-act="fcat" data-id="${x.id}"><span class="e" style="background:${x.color}55">${x.emoji}</span>${esc(x.name).replace(/\//g,'/<wbr>')}</button>`).join('')}</div>
    ${c?`<label class="f">Subcategory <span class="opt">(optional)</span></label><div class="chips">${c.subs.map(s=>`<button class="chip ${F.sub===s?'on':''}" data-act="fsub" data-v="${esc(s)}">${esc(s)}</button>`).join('')}<button class="chip add" data-act="fsubadd">＋ New</button></div>`:''}
-   <label class="f">Account</label><select class="in" data-in="accountId">${opts(F.accountId)}</select>`}
+   <label class="f">Account</label><select class="in" data-in="accountId">${opts(F.accountId)}</select>${personField()}`}
   <label class="f">Date and time</label><input class="in" type="datetime-local" data-in="date" value="${esc(F.date)}">
   ${tagChips()}
   <label class="f">Note</label><div class="acwrap"><div id="note-ac" class="acbox" hidden></div><input class="in" data-in="note" spellcheck="false" enterkeyhint="done" placeholder="${F.type==='income'?'Freelance work':F.type==='transfer'?'Top up':'Burger King'}" value="${esc(F.note)}" autocomplete="off"></div>
   <label class="f">Description <span class="opt">(optional)</span></label><textarea class="in" rows="2" data-in="desc">${esc(F.desc)}</textarea>
+  ${F.type==='expense'&&F.categoryId&&!isPayFirst(F.categoryId)&&!F.recurId&&!F.wishId&&!F.iouId?`<button class="btn ghost sm" data-act="split" style="margin-top:16px">✂️ Split this bill with someone</button>`:''}
   <div class="err" id="f-err"></div>
   <button class="btn" data-act="fsave">${F.id?'Save changes':'Save'}</button>
   ${F.id&&F.recur&&recById(F.recur)?`<button class="btn ghost" data-act="rcopen" data-id="${F.recur}">🔁 From a recurring entry · edit the schedule</button>`:F.id&&!F.recurId?`<button class="btn ghost" data-act="txrecur">🔁 Make this recurring</button>`:''}
@@ -430,10 +431,15 @@ function saveTx(){const err=m=>{$('#f-err').textContent=m};
   if(F.favId&&!F.id){const fv=favById(F.favId);if(fv)favUsed(fv)}
   let rmsg='';if(F.recurId){const r=recById(F.recurId);t.recur=F.recurId;if(r){recHandled(r,F.recurDate);rmsg='Added'}}
   if(F.type==='transfer')t.toAccountId=F.toAccountId;else{t.categoryId=F.categoryId;t.sub=F.sub||''}
+  if(t.type==='expense'&&(F.owedBy||'').trim()){t.owedBy=F.owedBy.trim();if(F.owedOff)t.owedOff=F.owedOff}
+  if(t.type==='income'&&(F.fromPerson||'').trim())t.fromPerson=F.fromPerson.trim();
+  let omsg='';if(F.iouId){const o=S.iou.find(x=>x.id===F.iouId);if(o){o.paid=true;o.paidAt=Date.now();o.txId=t.id;omsg=`Paid back ${o.person} ✓`}}
+  if(t.owedBy&&!F.id)omsg=omsg||`${t.owedBy} owes you ${money(t.amount)}`;
+  if(t.fromPerson){const pp=owedLedger().find(x=>pkey(x.name)===pkey(t.fromPerson));omsg=omsg||(pp?`${t.fromPerson} now owes ${money(Math.max(0,pp.left-(S.txns.some(x=>x.id===t.id)?0:t.amount)))}`:'')}
   const i=S.txns.findIndex(x=>x.id===t.id);if(i>=0)S.txns[i]=t;else S.txns.push(t);
   let wmsg='';if(F.wishId){const w=wishById(F.wishId);if(w){w.status='bought';w.decidedAt=Date.now();w.txId=t.id;w.paid=amt;wmsg='Bought and added. I’ll ask in 30 days if you’re glad.'}}
   let bmsg='';if(t.type==='expense'&&t.date.startsWith(curMonth())){const cb=catBudget(t.categoryId,t.sub);if(cb)bmsg=cb.left<0?`${cb.name} is ${money(-cb.left)} over budget this month`:`${cb.name}: ${money(cb.left)} left this month`}
-  sortTx();S.settings.lastAccount=F.accountId;save('txns','settings','wish','recur','fav');closeAll();render();toast(wmsg||bmsg||rmsg||(F.id?'Saved':'Added'));if(ciBack)setTimeout(()=>{openCheckin(null,true);ckCompare()},300)}
+  sortTx();S.settings.lastAccount=F.accountId;save('txns','settings','wish','recur','fav','iou');closeAll();render();toast(omsg||wmsg||bmsg||rmsg||(F.id?'Saved':'Added'));if(ciBack)setTimeout(()=>{openCheckin(null,true);ckCompare()},300)}
 
 /* ---------- accounts ---------- */
 function openAccView(id){const a=accById(id);if(!a)return;const bal=balances()[id]||0;const L=S.txns.filter(t=>t.accountId===id||t.toAccountId===id);
@@ -621,7 +627,7 @@ const Snap={
   async take(reason){if(!this.ok()||!S.txns.length)return;
     try{const L=await this.list(),now=Date.now();
       L.unshift({id:uid(),at:now,day:localISO(new Date()).slice(0,10),reason,n:S.txns.length,a:S.accounts.length,
-        data:JSON.parse(JSON.stringify({accounts:S.accounts,categories:S.categories,txns:S.txns,settings:S.settings,wish:S.wish,recur:S.recur,fav:S.fav,tags:S.tags}))});
+        data:JSON.parse(JSON.stringify({accounts:S.accounts,categories:S.categories,txns:S.txns,settings:S.settings,wish:S.wish,recur:S.recur,fav:S.fav,tags:S.tags,iou:S.iou}))});
       await Store.set('snapshots',this.prune(L));lastSnapAt=now}catch(e){console.warn('snapshot failed',e)}},
   async daily(){if(!this.ok())return;const today=localISO(new Date()).slice(0,10),L=await this.list();
     if(L.length)lastSnapAt=L[0].at;if(!L.some(x=>x.reason==='daily'&&x.day===today))await this.take('daily')}
@@ -636,7 +642,7 @@ async function restoreSnap(id){const x=(await Snap.list()).find(y=>y.id===id);if
   const when=`${dayLabel(x.day)}, ${time12(localISO(new Date(x.at)))}`;
   if(!confirm(`Go back to your data from ${when}?\n\n${x.n} transactions, ${x.a} accounts.\nAnything added or changed since then will be replaced. A copy of what you have now is saved first, so you can undo this.`))return;
   await Snap.take('before restore');const d=x.data;
-  S={accounts:d.accounts,categories:d.categories,txns:d.txns,settings:{...(d.settings||{}),onboarded:true},wish:Array.isArray(d.wish)?d.wish:S.wish,recur:Array.isArray(d.recur)?d.recur:S.recur,fav:Array.isArray(d.fav)?d.fav:S.fav,tags:Array.isArray(d.tags)?d.tags:S.tags};sortTx();fixColours();await save();closeAll();render();toast('Restored from '+when)}
+  S={accounts:d.accounts,categories:d.categories,txns:d.txns,settings:{...(d.settings||{}),onboarded:true},wish:Array.isArray(d.wish)?d.wish:S.wish,recur:Array.isArray(d.recur)?d.recur:S.recur,fav:Array.isArray(d.fav)?d.fav:S.fav,tags:Array.isArray(d.tags)?d.tags:S.tags,iou:Array.isArray(d.iou)?d.iou:S.iou};sortTx();fixColours();await save();closeAll();render();toast('Restored from '+when)}
 
 /* ---------- files: backup, restore, CSV ---------- */
 function pickFile(accept){return new Promise(res=>{const i=document.createElement('input');i.type='file';i.accept=accept;i.style.display='none';
@@ -644,24 +650,24 @@ function pickFile(accept){return new Promise(res=>{const i=document.createElemen
 async function shareOrDownload(blob,name){const file=new File([blob],name,{type:blob.type});
   if(isMobile&&navigator.canShare&&navigator.canShare({files:[file]})){try{await navigator.share({files:[file]});return true}catch(e){if(e.name==='AbortError')return false}}
   const url=URL.createObjectURL(blob),a=document.createElement('a');a.href=url;a.download=name;document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),5000);return true}
-async function doBackup(){if(!S.txns.length&&!S.accounts.length&&!S.wish.length&&!S.recur.length&&!S.fav.length&&!S.tags.length)return toast('Nothing to back up yet');
-  const data={app:'Pocketbook',version:1,exportedAt:new Date().toISOString(),accounts:S.accounts,categories:S.categories,txns:S.txns,settings:S.settings,wish:S.wish,recur:S.recur,fav:S.fav,tags:S.tags};
+async function doBackup(){if(!S.txns.length&&!S.accounts.length&&!S.wish.length&&!S.recur.length&&!S.fav.length&&!S.tags.length&&!S.iou.length)return toast('Nothing to back up yet');
+  const data={app:'Pocketbook',version:1,exportedAt:new Date().toISOString(),accounts:S.accounts,categories:S.categories,txns:S.txns,settings:S.settings,wish:S.wish,recur:S.recur,fav:S.fav,tags:S.tags,iou:S.iou};
   const ok=await shareOrDownload(new Blob([JSON.stringify(data)],{type:'application/json'}),`Pocketbook backup ${localISO(new Date()).slice(0,10)}.json`);
   if(ok){S.settings.lastBackup=Date.now();await save('settings');render();toast('Backup saved')}}
 async function doRestore(){const f=await pickFile('.json,application/json');if(!f)return;
   try{const d=JSON.parse(await f.text());if(d.app!=='Pocketbook'||!Array.isArray(d.txns)||!Array.isArray(d.accounts)||!Array.isArray(d.categories))throw new Error('This isn’t a Pocketbook backup file.');
     const when=d.exportedAt?new Date(d.exportedAt).toLocaleString('en-SG'):'an unknown date';
     if(!confirm(`Replace everything on this phone with the backup from ${when}?\n\n${d.txns.length} transactions, ${d.accounts.length} accounts.\nWhat’s on this phone now will be replaced.`))return;
-    await Snap.take('before restore');S={accounts:d.accounts,categories:d.categories,txns:d.txns,settings:{...(d.settings||{}),onboarded:true},wish:Array.isArray(d.wish)?d.wish:S.wish,recur:Array.isArray(d.recur)?d.recur:S.recur,fav:Array.isArray(d.fav)?d.fav:S.fav,tags:Array.isArray(d.tags)?d.tags:S.tags};sortTx();fixColours();await save();closeAll();render();toast('Backup restored')}
+    await Snap.take('before restore');S={accounts:d.accounts,categories:d.categories,txns:d.txns,settings:{...(d.settings||{}),onboarded:true},wish:Array.isArray(d.wish)?d.wish:S.wish,recur:Array.isArray(d.recur)?d.recur:S.recur,fav:Array.isArray(d.fav)?d.fav:S.fav,tags:Array.isArray(d.tags)?d.tags:S.tags,iou:Array.isArray(d.iou)?d.iou:S.iou};sortTx();fixColours();await save();closeAll();render();toast('Backup restored')}
   catch(e){alert('Couldn’t restore: '+e.message)}}
 function doCSV(){if(!S.txns.length)return toast('No transactions to export');
   const q=v=>{v=String(v??'');return/[",\n]/.test(v)?'"'+v.replace(/"/g,'""')+'"':v};
-  const rows=[['Date','Time','Type','Account','To account','Category','Subcategory','Note','Description','Amount','Tags']];
-  for(const t of[...S.txns].reverse()){const c=catById(t.categoryId);rows.push([t.date.slice(0,10),t.date.slice(11,16),LBL[t.type],accById(t.accountId)?.name,accById(t.toAccountId)?.name||'',c?c.name:'',t.sub||'',t.note,t.desc,t.amount.toFixed(2),(t.tags||[]).map(id=>tagById(id)?.name||'').filter(Boolean).join('; ')])}
+  const rows=[['Date','Time','Type','Account','To account','Category','Subcategory','Note','Description','Amount','Tags','Person']];
+  for(const t of[...S.txns].reverse()){const c=catById(t.categoryId);rows.push([t.date.slice(0,10),t.date.slice(11,16),LBL[t.type],accById(t.accountId)?.name,accById(t.toAccountId)?.name||'',c?c.name:'',t.sub||'',t.note,t.desc,t.amount.toFixed(2),(t.tags||[]).map(id=>tagById(id)?.name||'').filter(Boolean).join('; '),t.owedBy||t.fromPerson||''])}
   shareOrDownload(new Blob(['\ufeff'+rows.map(r=>r.map(q).join(',')).join('\n')],{type:'text/csv'}),`Pocketbook transactions ${localISO(new Date()).slice(0,10)}.csv`)}
 function openSettings(){const st=S.settings,li=st.lastImport;
   openSheet(head('Settings')+`<label class="f" style="margin-top:0">Your name</label><input class="in" data-set="name" value="${esc(st.name||'')}" placeholder="Shown in the greeting" autocomplete="off">
-  <div class="sec">Organise</div><div class="card list"><button class="lrow" data-act="cats"><span class="ic sm" style="background:#FDECEA">🏷️</span><span>Categories and subcategories</span><i>›</i></button><button class="lrow" data-act="wishset"><span class="ic sm" style="background:#FFF0D6">⏳</span><span>Wishlist waiting rules</span><i>›</i></button><button class="lrow" data-act="rcpage"><span class="ic sm" style="background:#E8EEF6">🔁</span><span>Recurring transactions</span><i>›</i></button><button class="lrow" data-act="favpage"><span class="ic sm" style="background:#FFF0D6">⭐</span><span>Quick-add favourites</span><i>›</i></button><button class="lrow" data-act="tagspage"><span class="ic sm" style="background:#FFF0D6">🏷️</span><span>Tags for trips and events</span><i>›</i></button><button class="lrow" data-act="ckset"><span class="ic sm" style="background:#E9F4EA">🧾</span><span>Balance check-ins<small>${(st.checkin&&st.checkin.freq==="off")?"Off":(st.checkin&&st.checkin.freq==="monthly")?"Monthly":"Weekly"}</small></span><i>›</i></button></div>
+  <div class="sec">Organise</div><div class="card list"><button class="lrow" data-act="cats"><span class="ic sm" style="background:#FDECEA">🏷️</span><span>Categories and subcategories</span><i>›</i></button><button class="lrow" data-act="wishset"><span class="ic sm" style="background:#FFF0D6">⏳</span><span>Wishlist waiting rules</span><i>›</i></button><button class="lrow" data-act="rcpage"><span class="ic sm" style="background:#E8EEF6">🔁</span><span>Recurring transactions</span><i>›</i></button><button class="lrow" data-act="favpage"><span class="ic sm" style="background:#FFF0D6">⭐</span><span>Quick-add favourites</span><i>›</i></button><button class="lrow" data-act="tagspage"><span class="ic sm" style="background:#FFF0D6">🏷️</span><span>Tags for trips and events</span><i>›</i></button><button class="lrow" data-act="owepage" data-v="in"><span class="ic sm" style="background:#E9F4EA">🤝</span><span>Money owed<small>Who owes me, and what I owe</small></span><i>›</i></button><button class="lrow" data-act="ckset"><span class="ic sm" style="background:#E9F4EA">🧾</span><span>Balance check-ins<small>${(st.checkin&&st.checkin.freq==="off")?"Off":(st.checkin&&st.checkin.freq==="monthly")?"Monthly":"Weekly"}</small></span><i>›</i></button></div>
   <div class="sec">Backup and restore</div><div class="card list">
    <button class="lrow" data-act="backup"><span class="ic sm" style="background:#E9F4EA">💾</span><span>Back up now<small>${st.lastBackup?'Last backup '+relDays(st.lastBackup):'Never backed up'}</small></span><i>›</i></button>
    <button class="lrow" data-act="snaps"><span class="ic sm" style="background:#FFF0D6">🕒</span><span>Automatic backups<small>${lastSnapAt?'Last saved '+relDays(lastSnapAt)+' · kept on this phone':'Saved daily on this phone'}</small></span><i>›</i></button>
@@ -756,6 +762,116 @@ async function undoImport(){const li=S.settings.lastImport;if(!li)return;if(!con
   S.categories=S.categories.filter(c=>!(li.created?.categories||[]).includes(c.id)||used.has(c.id));
   delete S.settings.lastImport;save();closeAll();render();toast('Import undone')}
 
+
+/* ---------- money owed: who owes me (Pay First / claims), money I owe, splitting bills ---------- */
+const catLike=(type,re)=>S.categories.filter(c=>c.type===type&&re.test(key(c.name)));
+const isPayFirst=id=>{const c=catById(id);return!!c&&c.type==='expense'&&/pay ?first/.test(key(c.name))};
+const isRepayCat=id=>{const c=catById(id);return!!c&&c.type==='income'&&/pay ?back|claim/.test(key(c.name))};
+const isClaimCat=id=>{const c=catById(id);return!!c&&/claim/.test(key(c.name))};
+function payFirstCat(){let c=catLike('expense',/pay ?first/)[0];if(!c){c={id:uid(),type:'expense',name:'Pay First',emoji:'🤝',color:freeColour(),subs:[],hidden:false};S.categories.push(c);save('categories')}return c}
+const pkey=n=>String(n||'').trim().toLowerCase();
+/* everyone you've used, most recent first */
+function people(){const m=new Map(),add=(n,at)=>{const k=pkey(n);if(!k)return;const e=m.get(k);if(!e||at>e.at)m.set(k,{name:String(n).trim(),at})};
+  for(const t of S.txns){if(t.owedBy)add(t.owedBy,t.date);if(t.fromPerson)add(t.fromPerson,t.date)}for(const o of S.iou)add(o.person,o.date);
+  return[...m.values()].sort((a,b)=>a.at<b.at?1:-1).map(e=>e.name)}
+/* who owes me: items are expenses with owedBy; repayments are incomes with fromPerson; settled oldest first */
+function owedLedger(){const P=new Map(),get=n=>{const k=pkey(n);if(!P.has(k))P.set(k,{name:String(n).trim(),items:[],repaid:0,owed:0,left:0});return P.get(k)};
+  for(const t of S.txns){if(t.type==='expense'&&t.owedBy){const due=round2(Math.max(0,t.amount-(+t.owedOff||0)));get(t.owedBy).items.push({t,due})}
+    else if(t.type==='income'&&t.fromPerson)get(t.fromPerson).repaid+=t.amount}
+  for(const p of P.values()){p.items.sort((a,b)=>a.t.date<b.t.date?-1:a.t.date>b.t.date?1:(a.t.created||0)-(b.t.created||0));let pot=round2(p.repaid);
+    for(const it of p.items){const use=Math.min(pot,it.due);it.paid=round2(use);it.left=round2(it.due-use);pot=round2(pot-use)}
+    p.owed=round2(p.items.reduce((s,i)=>s+i.due,0));p.left=round2(p.items.reduce((s,i)=>s+i.left,0));p.credit=pot;p.open=p.items.filter(i=>i.left>0)}
+  return[...P.values()].sort((a,b)=>b.left-a.left)}
+const owedTotal=()=>round2(owedLedger().reduce((s,p)=>s+p.left,0));
+const iouOpen=()=>S.iou.filter(o=>!o.paid);
+const iouTotal=()=>round2(iouOpen().reduce((s,o)=>s+o.amount,0));
+function oweHomeCard(){const a=owedTotal(),b=iouTotal();if(!a&&!b)return'';const L=owedLedger().filter(p=>p.left>0);
+  return`<button class="card" data-act="owepage" data-v="${a?'in':'out'}"><div class="card-h"><h3>🤝 Money owed</h3><span class="link" style="padding:0">Open</span></div>
+   <div class="row2" style="margin-top:4px"><div><div class="sub">Owed to you</div><div style="font-size:19px;font-weight:700;color:var(--inc)">${money(a)}</div><div class="sub" style="font-size:12.5px">${L.length?esc(L.slice(0,2).map(p=>p.name).join(', '))+(L.length>2?` +${L.length-2}`:''):'Nobody'}</div></div>
+   <div><div class="sub">You owe</div><div style="font-size:19px;font-weight:700;color:${b?'var(--exp)':'inherit'}">${money(b)}</div><div class="sub" style="font-size:12.5px">${iouOpen().length?esc([...new Set(iouOpen().map(o=>o.person))].slice(0,2).join(', ')):'Nobody'}</div></div></div></button>`}
+function vOwe(){const side=UI.oweSide||'in';const L=owedLedger(),open=L.filter(p=>p.left>0),done=L.filter(p=>p.left<=0&&p.items.length);
+  const untagged=S.txns.filter(t=>t.type==='expense'&&isPayFirst(t.categoryId)&&!t.owedBy&&t.date>=localISO(new Date(Date.now()-90*864e5))).length;
+  const inSide=`<div class="card"><div class="sub">Owed to you</div><div class="big pos">${money(owedTotal())}</div><div class="sub">From Pay First${S.categories.some(c=>isClaimCat(c.id))?', claims':''} and split bills. Pay back${S.categories.some(c=>isClaimCat(c.id))?' and Claims':''} income settles the oldest first.</div></div>
+   ${open.length?`<div class="card list">${open.map(p=>`<button class="lrow" data-act="owperson" data-p="${esc(p.name)}"><span class="ic sm" style="background:#E9F4EA">${esc(p.name.slice(0,1).toUpperCase())}</span><span>${esc(p.name)}<small>${p.open.length} item${p.open.length===1?'':'s'} · oldest ${relDays(new Date(p.open[0].t.date).getTime())}</small></span><b class="pos">${money(p.left)}</b></button>`).join('')}</div>`
+    :'<div class="empty">Nobody owes you anything right now.</div>'}
+   ${done.length?`<div class="sec">All settled</div><div class="card list">${done.slice(0,8).map(p=>`<button class="lrow" data-act="owperson" data-p="${esc(p.name)}"><span class="ic sm" style="background:#F3E6D6">${esc(p.name.slice(0,1).toUpperCase())}</span><span>${esc(p.name)}<small>${p.items.length} item${p.items.length===1?'':'s'}${p.credit>0?` · paid ${money(p.credit)} extra`:''}</small></span><b>✓</b></button>`).join('')}</div>`:''}
+   ${untagged?`<p class="hint">${untagged} Pay First entr${untagged===1?'y':'ies'} from the last 3 months ${untagged===1?'has':'have'} no name, so ${untagged===1?'it isn’t':'they aren’t'} tracked here. Open one and fill in “Who for?” to track it.</p>`:''}
+   <p class="hint">To add one: log a Pay First expense and fill in “Who for?”, split a bill, or on any expense tap “Someone owes me for this” (handy for work claims).</p>`;
+  const io=iouOpen().sort((a,b)=>a.date<b.date?-1:1),paid=S.iou.filter(o=>o.paid).sort((a,b)=>(b.paidAt||0)-(a.paidAt||0)).slice(0,10);
+  const outSide=`<div class="card"><div class="sub">You owe</div><div class="big ${io.length?'neg':''}">${money(iouTotal())}</div><div class="sub">Notes for when someone paid for you. Nothing leaves your accounts until you pay them back.</div></div>
+   <button class="btn" data-act="iounew">＋ I owe someone</button>
+   ${io.length?`<div class="card list">${io.map(o=>`<div class="lrow" style="flex-wrap:wrap;row-gap:8px"><span class="ic sm" style="background:#FDECEA">${esc(o.person.slice(0,1).toUpperCase())}</span><span>${esc(o.person)}<small>${esc([o.note,dayLabel(o.date)].filter(Boolean).join(' · '))}</small></span><b class="neg">${money(o.amount)}</b>
+     <div style="flex-basis:100%;display:flex;gap:8px;padding-left:46px"><button class="btn sm" style="margin:0;flex:1" data-act="ioupay" data-id="${o.id}">Pay back</button><button class="btn ghost sm" style="margin:0;flex:1" data-act="ioudone" data-id="${o.id}">Already paid</button><button class="btn ghost sm" style="margin:0;flex:none;width:auto;padding:11px 14px" data-act="iouedit" data-id="${o.id}">Edit</button></div></div>`).join('')}</div>`:'<div class="empty">You don’t owe anyone.</div>'}
+   ${paid.length?`<div class="sec">Paid back</div><div class="card list">${paid.map(o=>`<button class="lrow" data-act="iouedit" data-id="${o.id}"><span class="ic sm" style="background:#F3E6D6">✓</span><span>${esc(o.person)}<small>${esc([o.note,o.paidAt?'paid '+relDays(o.paidAt):''].filter(Boolean).join(' · '))}</small></span><b style="color:var(--muted)">${money(o.amount)}</b></button>`).join('')}</div>`:''}`;
+  return`<button class="link" data-act="tab" data-tab="home" style="padding:4px 0;margin-top:2px">‹ Home</button><div class="top"><div><h1 style="margin-top:0">Money owed</h1><div class="sub">Works with your Pay First, Pay back and Claims</div></div></div>
+  <div class="seg" style="margin-top:14px"><button class="${side==='in'?'on':''}" data-act="oweside" data-v="in">Owed to me · ${money(owedTotal())}</button><button class="${side==='out'?'on':''}" data-act="oweside" data-v="out">I owe · ${money(iouTotal())}</button></div>
+  ${side==='in'?inSide:outSide}`}
+function openPerson(name){const p=owedLedger().find(x=>pkey(x.name)===pkey(name));if(!p)return;
+  const row=it=>{const t=it.t,c=catById(t.categoryId);return`<div class="lrow" style="flex-wrap:wrap;row-gap:6px"><span class="ic sm" style="background:${c?c.color+'55':'#EEE'}">${c?c.emoji:'❔'}</span><span>${esc(t.note||c?.name||'Expense')}<small>${dayLabel(t.date.slice(0,10))}${it.paid>0&&it.left>0?` · ${money(it.paid)} paid back`:''}${t.owedOff?` · ${money(t.owedOff)} settled another way`:''}</small></span><b class="${it.left>0?'pos':''}">${it.left>0?money(it.left):'✓'}</b>
+    ${it.left>0?`<div style="flex-basis:100%;display:flex;gap:8px;padding-left:46px"><button class="btn ghost sm" style="margin:0;flex:1" data-act="owsettle" data-id="${t.id}" data-left="${it.left}">Settled another way</button><button class="btn ghost sm" style="margin:0;flex:none;width:auto;padding:11px 14px" data-act="txedit" data-id="${t.id}">Open</button></div>`:''}</div>`};
+  const reps=S.txns.filter(t=>t.type==='income'&&t.fromPerson&&pkey(t.fromPerson)===pkey(name));
+  openSheet(head(esc(p.name))+`<div class="card" style="margin-top:0"><div class="sub">Still owes you</div><div class="big ${p.left>0?'pos':''}">${money(p.left)}</div><div class="sub">${money(p.owed)} lent · ${money(round2(p.repaid))} paid back${p.credit>0?` · ${money(p.credit)} more than owed`:''}</div>
+   ${p.left>0?`<button class="btn sm" style="margin-top:12px" data-act="owrecord" data-p="${esc(p.name)}" data-amt="${p.left}">Record a payment from ${esc(p.name)}</button>`:''}</div>
+   ${p.open.length?`<div class="sec">Not paid back yet (oldest is settled first)</div><div class="card list">${p.open.map(row).join('')}</div>`:''}
+   ${p.items.some(i=>i.left<=0)?`<div class="sec">Paid back</div><div class="card list">${p.items.filter(i=>i.left<=0).reverse().slice(0,15).map(row).join('')}</div>`:''}
+   ${reps.length?`<div class="sec">Payments from ${esc(p.name)}</div><div class="card list">${reps.slice(0,15).map(t=>txRow(t)).join('')}</div>`:''}`,'persheet')}
+/* "Who for?" / "From" field inside Add transaction */
+function personField(){if(F.type==='transfer')return'';const pf=F.type==='expense'&&isPayFirst(F.categoryId),rp=F.type==='income'&&isRepayCat(F.categoryId);
+  const show=pf||rp||F.owedShow||F.owedBy||F.fromPerson;const fld=F.type==='expense'?'owedBy':'fromPerson';
+  if(!show)return F.type==='expense'&&F.categoryId?`<button class="link" data-act="owshow" style="padding:10px 2px 0;font-size:13.5px">＋ Someone owes me for this</button>`:'';
+  let ppl=people();if(isClaimCat(F.categoryId)&&!ppl.some(n=>pkey(n)==='work'))ppl=['Work',...ppl];
+  if(F.type==='income'){const open=owedLedger().filter(p=>p.left>0).map(p=>p.name);ppl=[...open,...ppl.filter(n=>!open.some(o=>pkey(o)===pkey(n)))]}
+  const cur=F[fld]||'';const L=owedLedger().find(p=>pkey(p.name)===pkey(cur));
+  return`<label class="f">${F.type==='expense'?(pf?'Who for?':'Who owes you for this?'):'From'} <span class="opt">${F.type==='expense'?'(they’ll show in Money owed)':'(settles what they owe, oldest first)'}</span></label>
+   <input class="in" data-in="${fld}" value="${esc(cur)}" placeholder="${F.type==='expense'?(isClaimCat(F.categoryId)?'e.g. Work':'e.g. Sook Ning'):'Who paid you back'}" autocomplete="off" autocapitalize="words">
+   ${ppl.length?`<div class="chips" style="margin-top:8px">${ppl.slice(0,8).map(n=>`<button class="chip ${pkey(n)===pkey(cur)?'on':''}" data-act="fperson" data-f="${fld}" data-v="${esc(n)}">${esc(n)}</button>`).join('')}</div>`:''}
+   ${F.type==='income'&&L&&L.left>0?`<p class="hint">${esc(L.name)} owes ${money(L.left)} right now.</p>`:''}`}
+/* splitting a bill */
+let SP=null;
+function openSplit(){const amt=round2(parseFloat(String(F.amountStr).replace(/[^0-9.]/g,'')));
+  if(!(amt>0)){toast('Type the full bill amount first');$('#f-amt')?.focus();return}
+  if(F.type!=='expense'){toast('Splitting works for expenses');return}
+  if(isPayFirst(F.categoryId)){toast('Pick the category for your own share first (e.g. Food)');return}
+  if(!catById(F.categoryId)){toast('Pick the category for your own share first');return}
+  SP={total:amt,rows:[{name:F.owedBy||'',amt:''}],even:true};openSheet(head('Split the bill')+'<div class="body"></div>','spsheet');drawSplit()}
+function splitCalc(){const n=SP.rows.length+1;if(SP.even){const each=Math.floor(SP.total/n*100)/100;SP.rows.forEach(r=>r.amt=String(each))}
+  const others=round2(SP.rows.reduce((s,r)=>s+(parseFloat(r.amt)||0),0));return{others,mine:round2(SP.total-others)}}
+function drawSplit(){const b=$('.spsheet .body');if(!b)return;const{others,mine}=splitCalc(),c=catById(F.categoryId),ppl=people();
+  b.innerHTML=`<div class="card" style="margin-top:0"><div class="sub">Bill</div><div class="big">${money(SP.total)}</div></div>
+   <div class="seg"><button class="${SP.even?'on':''}" data-act="spmode" data-v="even">Split evenly</button><button class="${SP.even?'':'on'}" data-act="spmode" data-v="custom">Custom amounts</button></div>
+   <div class="card list">${SP.rows.map((r,i)=>`<div class="lrow" style="flex-wrap:wrap;row-gap:8px"><input class="in" data-sp="name" data-i="${i}" value="${esc(r.name)}" placeholder="Their name" autocomplete="off" autocapitalize="words" style="flex:1;min-width:0">
+     <div class="row-e" style="width:120px;flex:none"><span class="in" style="width:auto;flex:none;color:var(--muted);padding:12px 8px">$</span><input class="in" data-sp="amt" data-i="${i}" inputmode="decimal" value="${esc(r.amt)}" ${SP.even?'readonly style="color:var(--muted)"':''}></div>
+     ${SP.rows.length>1?`<button class="mini" data-act="spdel" data-i="${i}" aria-label="Remove">✕</button>`:''}
+     ${ppl.length?`<div class="chips" style="flex-basis:100%">${ppl.slice(0,6).map(n=>`<button class="chip ${pkey(n)===pkey(r.name)?'on':''}" style="padding:5px 11px;font-size:13px" data-act="spname" data-i="${i}" data-v="${esc(n)}">${esc(n)}</button>`).join('')}</div>`:''}</div>`).join('')}</div>
+   <button class="btn ghost sm" data-act="spadd">＋ Add another person</button>
+   <div class="card"><div class="sumrow"><div><div class="l">Your share</div><div class="v ${mine<0?'neg':''}">${money(mine)}</div></div><div><div class="l">Others owe you</div><div class="v pos">${money(others)}</div></div><div><div class="l">People</div><div class="v">${SP.rows.length+1}</div></div></div>
+    <p class="hint" style="margin-top:10px">Saves as ${money(mine)} under ${c?esc(c.emoji+' '+c.name):'your category'} (your share), plus one Pay First entry per person, so only your share counts in your budget.</p></div>
+   <div class="err" id="sp-err"></div><button class="btn" data-act="spsave">Save the split</button>`}
+function saveSplit(){const err=m=>{$('#sp-err').textContent=m};const{others,mine}=splitCalc();
+  if(SP.rows.some(r=>!r.name.trim()))return err('Add a name for each person.');if(SP.rows.some(r=>!(parseFloat(r.amt)>0)))return err('Each person’s share needs an amount.');
+  if(mine<0)return err('The shares add up to more than the bill.');
+  if(!accById(F.accountId))return err('Choose an account on the transaction first.');
+  const pfc=payFirstCat(),base={type:'expense',date:F.date||localISO(new Date()),accountId:F.accountId,desc:(F.desc||'').trim(),created:F.created||Date.now(),...((F.tags||[]).length?{tags:[...F.tags]}:{})};
+  const note=(F.note||'').trim();const mineT={...base,id:F.id||uid(),amount:mine,categoryId:F.categoryId,sub:F.sub||'',note};
+  const i=S.txns.findIndex(x=>x.id===mineT.id);
+  if(mine>0){if(i>=0)S.txns[i]=mineT;else S.txns.push(mineT)}else if(i>=0)S.txns.splice(i,1);
+  for(const r of SP.rows)S.txns.push({...base,id:uid(),amount:round2(parseFloat(r.amt)),categoryId:pfc.id,sub:'',note:note?`${note} (${r.name.trim()}’s share)`:`${r.name.trim()}’s share`,owedBy:r.name.trim()});
+  sortTx();S.settings.lastAccount=F.accountId;save('txns','settings');closeAll();render();toast(`Split saved. ${money(others)} owed to you.`)}
+/* money I owe */
+function openIou(id){const o=id?S.iou.find(x=>x.id===id):{person:'',amount:'',note:'',date:today10()};if(!o)return;const ppl=people();
+  openSheet(head(id?'Edit':'I owe someone')+`<div class="iouform" data-id="${id||''}"><label class="f" style="margin-top:0">Who?</label><input class="in" id="io-p" value="${esc(o.person)}" placeholder="e.g. Mei" autocomplete="off" autocapitalize="words">
+   ${ppl.length?`<div class="chips" style="margin-top:8px">${ppl.slice(0,8).map(n=>`<button class="chip" data-act="iouname" data-v="${esc(n)}">${esc(n)}</button>`).join('')}</div>`:''}
+   <label class="f">How much?</label><div class="row-e"><span class="in" style="width:auto;flex:none;color:var(--muted)">$</span><input class="in" id="io-a" inputmode="decimal" value="${esc(String(o.amount))}" placeholder="0.00"></div>
+   <label class="f">What for? <span class="opt">(optional)</span></label><input class="in" id="io-n" value="${esc(o.note||'')}" placeholder="e.g. Lunch at Maxwell" autocomplete="off">
+   <label class="f">When</label><input class="in" type="date" id="io-d" value="${esc(o.date)}">
+   <p class="hint">This is only a note. When you pay them back, tap Pay back and log it under its real category (e.g. Food).</p>
+   <div class="err" id="io-err"></div><button class="btn" data-act="iousave">Save</button>
+   ${id?`${o.paid?`<button class="btn ghost" data-act="iouundo" data-id="${id}" style="margin-top:10px">Mark as not paid yet</button>`:''}<button class="btn danger" data-act="ioudel" data-id="${id}">Delete</button>`:''}</div>`);if(!id)setTimeout(()=>$('#io-p')?.focus(),300)}
+function saveIou(){const f=$$('.iouform').pop(),id=f.dataset.id,err=m=>{$('#io-err',f).textContent=m};const person=$('#io-p',f).value.trim(),amt=round2(parseFloat(($('#io-a',f).value||'').replace(/[^0-9.]/g,'')));
+  if(!person)return err('Who do you owe?');if(!(amt>0))return err('Enter the amount.');
+  const data={person,amount:amt,note:$('#io-n',f).value.trim(),date:$('#io-d',f).value||today10()};
+  if(id)Object.assign(S.iou.find(x=>x.id===id),data);else S.iou.push({id:uid(),...data,paid:false,created:Date.now()});
+  save('iou');closeAll();UI.tab='owe';UI.oweSide='out';render();toast('Saved')}
 
 /* ---------- tags for trips and events ---------- */
 const tagById=id=>S.tags.find(g=>g.id===id);
@@ -1409,6 +1525,22 @@ const A={
     w.status='bought';w.decidedAt=Date.now();save('wish');closeAll();render();toast('Marked as bought')},
   wcheck:el=>{const w=wishById(el.dataset.id);if(!w)return;w.check=el.dataset.v;save('wish');closeAll();render();toast(w.check==='glad'?'Good buy 😊':'Noted. It’ll show in your record.')},
   wdel:el=>{const w=wishById(el.dataset.id);if(!w||!confirm(`Delete “${w.name}” from your wishlist?${w.status==='skipped'?' It will no longer count as money not spent.':''}`))return;S.wish=S.wish.filter(x=>x!==w);save('wish');closeAll();render();toast('Deleted')},
+  owepage:el=>{closeAll();UI.oweSide=el.dataset.v||'in';UI.tab='owe';render();scrollTo(0,0)}, oweside:el=>{UI.oweSide=el.dataset.v;render()},
+  owperson:el=>openPerson(el.dataset.p),
+  owsettle:el=>{const t=S.txns.find(x=>x.id===el.dataset.id),left=+el.dataset.left;if(!t)return;if(!confirm(`Mark ${money(left)} from “${t.note||'this'}” as settled another way (no money comes into Pocketbook)?`))return;
+    t.owedOff=round2((+t.owedOff||0)+left);save('txns');const n=t.owedBy;closeSheet();render();setTimeout(()=>openPerson(n),240);toast('Marked as settled')},
+  owrecord:el=>{const name=el.dataset.p,amt=+el.dataset.amt;const rc=catLike('income',/pay ?back/)[0],cc=catLike('income',/claim/)[0];const cat=pkey(name)==='work'&&cc?cc:(rc||cc);
+    closeAll();setTimeout(()=>{openTx(null);Object.assign(F,{type:'income',categoryId:cat?cat.id:null,sub:'',fromPerson:name,amountStr:String(amt),note:''});drawTx()},240)},
+  owshow:()=>{F.owedShow=true;const st=$('.txsheet .panel').scrollTop;drawTx();$('.txsheet .panel').scrollTop=st;$('.txsheet [data-in=owedBy]')?.focus()},
+  fperson:el=>{F[el.dataset.f]=pkey(F[el.dataset.f])===pkey(el.dataset.v)?'':el.dataset.v;const st=$('.txsheet .panel').scrollTop;drawTx();$('.txsheet .panel').scrollTop=st},
+  split:openSplit, spsave:saveSplit,
+  spmode:el=>{SP.even=el.dataset.v==='even';drawSplit()}, spadd:()=>{SP.rows.push({name:'',amt:''});drawSplit()}, spdel:el=>{SP.rows.splice(+el.dataset.i,1);drawSplit()},
+  spname:el=>{SP.rows[+el.dataset.i].name=el.dataset.v;drawSplit()},
+  iounew:()=>openIou(null), iouedit:el=>openIou(el.dataset.id), iousave:saveIou, iouname:el=>{const i=$$('#io-p').pop();if(i)i.value=el.dataset.v},
+  ioudel:el=>{if(!confirm('Delete this?'))return;S.iou=S.iou.filter(x=>x.id!==el.dataset.id);save('iou');closeAll();render();toast('Deleted')},
+  ioudone:el=>{const o=S.iou.find(x=>x.id===el.dataset.id);if(!o||!confirm(`Mark ${money(o.amount)} to ${o.person} as paid? Nothing is added to your transactions, so do this if you’ve already logged the payment.`))return;o.paid=true;o.paidAt=Date.now();save('iou');render();toast('Marked as paid')},
+  iouundo:el=>{const o=S.iou.find(x=>x.id===el.dataset.id);if(!o)return;o.paid=false;delete o.paidAt;delete o.txId;save('iou');closeAll();render();toast('Back on the list')},
+  ioupay:el=>{const o=S.iou.find(x=>x.id===el.dataset.id);if(!o)return;openTx(null);if(!F)return;Object.assign(F,{type:'expense',categoryId:null,sub:'',amountStr:String(o.amount),note:o.note?o.note:`Paid back ${o.person}`,iouId:o.id});drawTx();toast(`Pick the category it was really for, e.g. Food`)},
   ftag:el=>{const id=el.dataset.id,on=new Set(F.tags||[]);on.has(id)?on.delete(id):on.add(id);F.tags=[...on];const st=$('.txsheet .panel').scrollTop;drawTx();$('.txsheet .panel').scrollTop=st},
   ftagnew:()=>openTagEdit(null,true), tagnew:()=>openTagEdit(null), tagedit:el=>openTagEdit(el.dataset.id), tagsave:saveTag,
   tagspage:()=>{closeAll();UI.tab='tags';render();scrollTo(0,0)}, tagopen:el=>{closeAll();UI.tagId=el.dataset.id;UI.tab='tag';render();scrollTo(0,0)},
@@ -1460,7 +1592,7 @@ const A={
   snapnow:async()=>{await Snap.take('manual');closeSheet();setTimeout(openSnaps,250);toast('Copy saved')},
   backup:doBackup, restore:doRestore, csv:doCSV, import:()=>startImport(), impgo:commitImport, undoimport:undoImport,
   erase:async()=>{if(!confirm('Erase all accounts, categories, transactions and your wishlist on this phone?'))return;if(!confirm('This can’t be undone from here. Have you saved a backup? Tap OK to erase everything.'))return;
-    await Snap.take('before erase');S={accounts:[],categories:seedCategories(),txns:[],settings:{},wish:[],recur:[],fav:[],tags:[]};save();closeAll();render();setTimeout(openWelcome,300)},
+    await Snap.take('before erase');S={accounts:[],categories:seedCategories(),txns:[],settings:{},wish:[],recur:[],fav:[],tags:[],iou:[]};save();closeAll();render();setTimeout(openWelcome,300)},
   wimport:()=>{closeSheet();startImport()},
   wfresh:()=>{if(!S.accounts.length)S.accounts.push({id:uid(),name:'Cash',emoji:'💵',type:'cash',opening:0,archived:false},{id:uid(),name:'Bank account',emoji:'🏦',type:'bank',opening:0,archived:false});
     S.settings.onboarded=true;save();closeSheet();render();toast('Rename or add accounts in the Accounts tab')}
@@ -1472,6 +1604,8 @@ const onField=e=>{const el=e.target;
   else if(el.dataset.imp&&IMP){IMP.map[el.dataset.imp]=el.value}
   else if(el.dataset.sym&&e.type==='change'){SY().map[el.dataset.sym][el.dataset.id]=el.value;save('settings')}
   else if(el.hasAttribute&&el.hasAttribute('data-syauto')&&e.type==='change'){SY().auto=el.checked;save('settings')}
+  else if(el.dataset.sp&&SP){const r=SP.rows[+el.dataset.i];if(!r)return;if(el.dataset.sp==='name'){r.name=el.value;return}
+    const v=el.value.replace(/[^0-9.]/g,'');r.amt=v;if(e.type==='change')drawSplit()}
   else if(el.dataset.ck){CI.vals[el.dataset.ck]=el.value}
   else if(el.dataset.cks&&e.type==='change'){CK()[el.dataset.cks]=+el.value;delete CK().snooze;save('settings');render()}
   else if(el.dataset.ckacc&&e.type==='change'){const a=accById(el.dataset.ckacc);if(a){a.ck=el.checked;save('accounts');render()}}
@@ -1498,8 +1632,8 @@ document.addEventListener('input',onField);document.addEventListener('change',on
 
 /* ---------- start ---------- */
 (async function(){await Store.init();
-  const[a,c,t,s,w,rc,fv,tg]=await Promise.all(['accounts','categories','txns','settings','wish','recur','fav','tags'].map(k=>Store.get(k)));
-  S={accounts:a||[],categories:c&&c.length?c:seedCategories(),txns:t||[],settings:s||{},wish:Array.isArray(w)?w:[],recur:Array.isArray(rc)?rc:[],fav:Array.isArray(fv)?fv:[],tags:Array.isArray(tg)?tg:[]};sortTx();
+  const[a,c,t,s,w,rc,fv,tg,io]=await Promise.all(['accounts','categories','txns','settings','wish','recur','fav','tags','iou'].map(k=>Store.get(k)));
+  S={accounts:a||[],categories:c&&c.length?c:seedCategories(),txns:t||[],settings:s||{},wish:Array.isArray(w)?w:[],recur:Array.isArray(rc)?rc:[],fav:Array.isArray(fv)?fv:[],tags:Array.isArray(tg)?tg:[],iou:Array.isArray(io)?io:[]};sortTx();
   if(!c||!c.length)save('categories');if(fixColours())save('categories','settings');render();
   if(!S.settings.onboarded&&!S.txns.length&&!(isIOS&&!standalone()))setTimeout(openWelcome,350);
   if('serviceWorker'in navigator&&location.protocol.startsWith('http'))navigator.serviceWorker.register('sw.js',{updateViaCache:'none'}).then(r=>{r.update().catch(()=>{});document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible')r.update().catch(()=>{})})}).catch(()=>{});
