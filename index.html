@@ -460,7 +460,7 @@ function subCounts(){const m=new Map();if(!CE.id)return m;for(const t of S.txns)
 function drawSubs(){const box=$$('#c-subs').pop();if(!box)return;const n=subCounts();
   box.innerHTML=CE.subs.length?CE.subs.map((s,i)=>`<div class="lrow"><span>${esc(s)}<small>${n.get(s)?`${n.get(s)} transaction${n.get(s)===1?'':'s'}`:'Not used yet'}</small></span>
    <button class="mini" data-act="submove" data-i="${i}" data-d="-1" ${i===0?'disabled':''} aria-label="Move up">↑</button><button class="mini" data-act="submove" data-i="${i}" data-d="1" ${i===CE.subs.length-1?'disabled':''} aria-label="Move down">↓</button>
-   <button class="mini" data-act="subren" data-i="${i}" aria-label="Rename">✏️</button><button class="mini" data-act="subdel" data-i="${i}" aria-label="Remove">✕</button></div>`).join('')
+   ${CE.id&&catById(CE.id)?.type==='expense'||CE.id&&catById(CE.id)?.type==='income'?`<button class="mini" data-act="submakecat" data-i="${i}" aria-label="Turn into its own category" title="Turn into its own category">⤴</button>`:''}<button class="mini" data-act="subren" data-i="${i}" aria-label="Rename">✏️</button><button class="mini" data-act="subdel" data-i="${i}" aria-label="Remove">✕</button></div>`).join('')
    :'<div class="empty" style="padding:14px">No subcategories yet.</div>'}
 function saveCat(){const f=$$('.catform').pop(),id=f.dataset.id,name=$('#c-name',f).value.trim();
   if(!name){$('#c-err',f).textContent='Give the category a name.';return}
@@ -744,6 +744,17 @@ const A={
     const n=subCounts().get(from)||0;let apply=false;if(n)apply=confirm(`Also rename “${from}” to “${to}” in ${n} past transaction${n===1?'':'s'}?\n\nOK = update them too\nCancel = only rename it for new entries`);
     const dup=CE.subs.findIndex((s,k)=>k!==i&&s.toLowerCase()===to.toLowerCase());if(dup>=0){CE.subs.splice(i,1)}else CE.subs[i]=to;
     CE.renames.push({from,to:dup>=0?CE.subs[dup>i?dup-1:dup]:to,apply});drawSubs()},
+  submakecat:el=>{const src=catById(CE.id);if(!src)return;const sub=CE.subs[+el.dataset.i];
+    if(CE.renames.length){alert('Save your other changes to this category first, then try again.');return}
+    const m=sub.match(/^([^\p{L}\p{N}]+)\s*(.+)$/u),emoji=(m&&m[1].trim())||'🏷️',name=(m?m[2]:sub).trim();
+    const n=S.txns.filter(t=>t.categoryId===src.id&&t.sub===sub).length;
+    const ex=S.categories.find(c=>c.type===src.type&&key(c.name)===key(name));
+    if(!confirm(`Turn “${sub}” into ${ex?`part of your existing “${ex.name}” category`:`its own ${src.type} category “${name}”`}?\n\n${n} transaction${n===1?'':'s'} move from ${src.name} to ${ex?ex.name:name}, with no subcategory.\nThis also changes past months in Stats.`))return;
+    let c=ex;if(!c){c={id:uid(),type:src.type,name,emoji,color:freeColour(),subs:[],hidden:false};S.categories.splice(S.categories.indexOf(src)+1,0,c)}
+    for(const t of S.txns)if(t.categoryId===src.id&&t.sub===sub){t.categoryId=c.id;t.sub=''}
+    src.subs=src.subs.filter(x=>x!==sub);CE.subs=CE.subs.filter(x=>x!==sub);
+    const sy=S.settings.sync;if(sy&&sy.map){const rule=sy.map.sub.find(r=>r.cat===src.id&&r.sub===sub);if(rule){sy.map.cat[c.id]=rule.row;sy.map.sub=sy.map.sub.filter(r=>r!==rule)}else if(sy.layout&&!(c.id in sy.map.cat))syncDefaults()}
+    save('categories','txns','settings');drawSubs();render();toast(`${n} transaction${n===1?'':'s'} moved to ${c.name}`)},
   subdel:el=>{const i=+el.dataset.i,s=CE.subs[i],n=subCounts().get(s)||0;
     if(n&&!confirm(`${n} past transaction${n===1?'':'s'} use “${s}”. They’ll keep that label, but it won’t show as an option when adding. Remove it?`))return;CE.subs.splice(i,1);drawSubs()},
   fsave:saveTx,
