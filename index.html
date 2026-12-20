@@ -166,7 +166,7 @@ input[type=datetime-local].in{min-height:48px}
 <div id="toast" role="status"></div>
 <script>
 'use strict';
-const APP_VERSION='30';
+const APP_VERSION='31';
 /* ---------- helpers ---------- */
 const $=(s,r=document)=>r.querySelector(s), $$=(s,r=document)=>[...r.querySelectorAll(s)];
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -287,7 +287,7 @@ function vHome(){const mk=curMonth(),L=monthTx(mk),T=totals(L),cmp=compareMonth(
   const cats=byCategory(L),parts=catSlices(cats);
   const arrow=cmp.pct==null?'':cmp.pct>0?` <span class="neg">▲ ${Math.round(cmp.pct)}%</span>`:` <span class="pos">▼ ${Math.round(-cmp.pct)}%</span>`;
   return`<div class="top"><div><h1>${S.settings.name?`Hi, ${esc(S.settings.name)}!`:'Hi there!'} 👋</h1><div class="sub">Let’s manage your money</div></div><button class="iconbtn" data-act="settings" aria-label="Settings">⚙️</button></div>
-  ${banners()}${yearHomeCard()}${cardHomeCard()}${recurHomeCard()}${checkinHomeCard()}${tagHomeCard()}${oweHomeCard()}
+  ${banners()}${closeHomeCard()}${yearHomeCard()}${cardHomeCard()}${recurHomeCard()}${checkinHomeCard()}${nudgeHomeCard()}${tagHomeCard()}${oweHomeCard()}
   <div class="row2"><div class="stat exp"><div class="l">Expenses</div><div class="v">${money(T.e)}</div><div class="s">This month${arrow}</div></div>
   <div class="stat inc"><div class="l">Income</div><div class="v">${money(T.i)}</div><div class="s">This month</div></div></div>
   ${safeHomeCard()}${budgetHomeCard()}
@@ -346,7 +346,8 @@ function vStats(){const mk=UI.stMonth,L=monthTx(mk),T=totals(L),cmp=compareMonth
    :`<div class="empty">No ${type==='expense'?'spending':'income'} this month.</div>`}</div>
   <div class="card"><div class="card-h"><h3>Daily spending</h3><span class="pill">${MON[+mk.slice(5)-1]}</span></div>${lineChart(daily,mk)}</div>
   <div class="card"><div class="card-h"><h3>Spending, last 6 months</h3></div>${barChart(six)}</div>
-  <button class="btn ghost" data-act="yearopen" data-y="">📅 Year in review</button>
+  <button class="btn ghost" data-act="closeopen" data-mk="">🗓️ Month-end close</button>
+  <button class="btn ghost" data-act="yearopen" data-y="" style="margin-top:10px">📅 Year in review</button>
   <button class="btn ghost" data-act="tagspage" style="margin-top:10px">🏷️ Spending by tag (trips and events)</button>`}
 function vAcc(){const bal=balances(),L=accList(),act=L.filter(a=>!a.archived),arch=L.filter(a=>a.archived);
   const total=round2(act.reduce((s,a)=>s+(bal[a.id]||0),0));
@@ -656,6 +657,64 @@ async function restoreSnap(id){const x=(await Snap.list()).find(y=>y.id===id);if
 function sizeAmt(){for(const el of $$('.amtwrap input')){const n=Math.max(el.value.length,(el.placeholder||'').length,1);el.style.width=(n*0.62+0.3)+'em'}}
 {const _d=drawTx;drawTx=function(){_d();sizeAmt()}}
 {const _r=drawRecurForm;drawRecurForm=function(){_r();sizeAmt()}}
+/* ---------- smart nudges: only when something looks unusual ---------- */
+const NG=()=>{if(!S.settings.nudgeOff)S.settings.nudgeOff={};return S.settings.nudgeOff};
+const spentIn=(L,cid,from,to)=>round2(L.reduce((s,t)=>s+(t.type==='expense'&&t.categoryId===cid&&t.date.slice(0,10)>=from&&t.date.slice(0,10)<=to?t.amount:0),0));
+function nudges(){const out=[],t=today10(),[y,m]=ym(t),day=+t.slice(8,10),mk=t.slice(0,7),off=NG(),L=S.txns;
+  // 1) a category ahead of its usual pace for this point in the month
+  if(day>=5){for(const c of S.categories.filter(c=>c.type==='expense'&&!isPayFirst(c.id))){
+    const now=spentIn(L,c.id,mk+'-01',t);if(now<30)continue;
+    const prev=[1,2,3].map(i=>{let[py,pm]=[y,m];for(let k=0;k<i;k++)[py,pm]=prevMonth(py,pm);return spentIn(L,c.id,`${py}-${pad(pm)}-01`,dOf(py,pm,day))});
+    const usual=round2(prev.reduce((a,b)=>a+b,0)/3);if(usual<20||prev.filter(v=>v>0).length<2)continue;
+    if(now>=usual*1.35&&now-usual>=30)out.push({k:`pace-${c.id}-${mk}`,e:c.emoji,score:(now-usual)/usual,
+      t:`${c.name} is ${Math.round((now/usual-1)*100)}% above your usual by the ${day}${ord(day)}`,s:`${money(now)} so far vs about ${money(usual)} by now in a normal month.`,a:{act:'tabcat',id:c.id,l:'See them'}})}}
+  // 2) a recurring bill whose amount changed
+  for(const r of S.recur){const tx=L.filter(x=>x.recur===r.id).sort((a,b)=>a.date<b.date?1:-1);if(tx.length<2)continue;const[a,b]=tx;
+    if(Math.abs(a.amount-b.amount)>=0.5&&a.date.slice(0,10)>=addDays(t,-35)&&Math.abs(r.amount-a.amount)>=0.01)
+      out.push({k:`price-${r.id}-${a.id}`,e:'🔁',score:5,t:`${r.note||recLabel(r).name} went from ${money(b.amount)} to ${money(a.amount)}`,s:`Your recurring entry still says ${money(r.amount)}.`,a:{act:'ngrecamt',id:r.id,v:a.amount,l:`Update to ${money(a.amount)}`}})}
+  // 3) the biggest purchase in a category for 6 months
+  for(const x of L){if(x.type!=='expense'||x.date.slice(0,10)<addDays(t,-6)||x.amount<50||isPayFirst(x.categoryId))continue;
+    const prior=L.filter(p=>p!==x&&p.type==='expense'&&p.categoryId===x.categoryId&&p.date<x.date&&p.date.slice(0,10)>=addDays(t,-183));
+    if(prior.length>=5&&x.amount>Math.max(...prior.map(p=>p.amount))*1.2){const c=catById(x.categoryId);
+      out.push({k:`big-${x.id}`,e:c?c.emoji:'💸',score:2,t:`${money(x.amount)}${x.note?` (${x.note})`:''} is your largest ${c?c.name:''} buy in 6 months`,s:`Your next biggest was ${money(Math.max(...prior.map(p=>p.amount)))}.`,a:{act:'txedit',id:x.id,l:'Open it'}})}}
+  // 4) possibly logged twice
+  const seen=new Map();for(const x of L){if(x.date.slice(0,10)<addDays(t,-3)||x.type==='transfer')continue;const k=[x.type,x.amount,x.categoryId,x.accountId,x.date.slice(0,10)].join('|');
+    if(seen.has(k)){const o=seen.get(k);out.push({k:`dup-${o.id}-${x.id}`,e:'👯',score:8,t:`Logged twice? ${money(x.amount)} ${catById(x.categoryId)?.name||''} on ${dayLabel(x.date.slice(0,10))}`,s:`Two matching entries${x.note||o.note?`: “${o.note||'no note'}” and “${x.note||'no note'}”`:''}.`,a:{act:'txedit',id:x.id,l:'Check the second one'}})}else seen.set(k,x)}
+  // 5) nothing logged for a few days
+  if(L.length>20){const last=L.reduce((m,x)=>x.date>m?x.date:m,'').slice(0,10);const gap=Math.round((new Date(t+'T00:00')-new Date(last+'T00:00'))/864e5);
+    if(gap>=3)out.push({k:`gap-${last}`,e:'📝',score:3,t:`Nothing logged since ${dayLabel(last)}`,s:'Anything to add from the last few days?',a:{act:'add',l:'Add one'}})}
+  return out.filter(n=>!off[n.k]).sort((a,b)=>b.score-a.score)}
+const ord=d=>[,'st','nd','rd'][d%10>3||Math.floor(d%100/10)===1?0:d%10]||'th';
+function nudgeHomeCard(){const N=nudges().slice(0,2);if(!N.length)return'';
+  return`<div class="card" style="border-color:#F7D9A4"><div class="card-h"><h3>💡 Heads up</h3></div>${N.map(n=>`<div class="lrow" style="flex-wrap:wrap;row-gap:6px;align-items:flex-start"><span class="ic sm" style="background:#FFF0D6">${n.e}</span><span>${esc(n.t)}<small>${esc(n.s)}</small></span><button class="mini" data-act="ngoff" data-k="${esc(n.k)}" aria-label="Dismiss">✕</button>
+    ${n.a?`<div style="flex-basis:100%;padding-left:46px"><button class="btn ghost sm" style="margin:0;width:auto;padding:8px 14px" data-act="${n.a.act}" data-id="${esc(n.a.id||'')}" data-v="${n.a.v||''}" data-tab="tx">${esc(n.a.l)}</button></div>`:''}</div>`).join('')}</div>`}
+
+/* ---------- month-end close ---------- */
+const lastMonthKey=()=>shiftMonth(curMonth(),-1);
+const CLOSED=()=>{if(!S.settings.closed)S.settings.closed={};return S.settings.closed};
+function closeSteps(mk){const steps=[],end=dOf(+mk.slice(0,4),+mk.slice(5),31),endTs=new Date(end+'T23:59:59').getTime();
+  const pend=recPending().filter(p=>p.date<=end);
+  steps.push({k:'recur',done:!pend.length,t:'Confirm recurring entries',s:pend.length?`${pend.length} still waiting from ${MONTH[+mk.slice(5)-1]} or earlier`:S.recur.length?'All confirmed':'No recurring entries set up',a:pend.length?{act:'rcpage',l:'Review'}:null});
+  const ck=S.accounts.filter(ckIncluded),checked=ck.filter(a=>a.check&&a.check.at>=new Date(end+'T00:00').getTime()-2*864e5);
+  steps.push({k:'check',done:!ck.length||checked.length===ck.length,t:'Check your balances',s:!ck.length?'No accounts to check':`${checked.length} of ${ck.length} checked since the end of the month`,a:checked.length<ck.length?{act:'ckopen',l:'Check now'}:null});
+  const cards=S.accounts.filter(a=>!a.archived&&a.type==='card'&&a.stmtDay).map(a=>({a,c:cardInfo(a)})).filter(x=>x.c&&x.c.last.startsWith(mk));
+  if(cards.length){const miss=cards.filter(x=>x.c.bank==null);steps.push({k:'cards',done:!miss.length,t:'Enter card statements',s:miss.length?`${miss.map(x=>x.a.name).join(', ')}: statement of ${shortDate(miss[0].c.last)} is still an estimate`:'All entered',a:miss.length?{act:'cardstmt',id:miss[0].a.id,l:'Enter'}:null})}
+  const sy=S.settings.sync;if(sy&&sy.layout)steps.push({k:'sync',done:!!sy.lastSync&&sy.lastSync>endTs,t:'Sync to your Budget Tracker',s:sy.lastSync?`Last synced ${relDays(sy.lastSync)}`:'Not synced yet',a:!(sy.lastSync>endTs)?{act:'closesync',l:'Sync now'}:null});
+  const D=DRV&&DRV();if(D&&driveReady())steps.push({k:'drive',done:!!D.last&&D.last>endTs,t:'Back up to Google Drive',s:D.last?`Last saved ${relDays(D.last)}`:'Not saved yet',a:!(D.last>endTs)?{act:'drvnow',l:'Back up'}:null});
+  return steps}
+function closeHomeCard(){const d=new Date().getDate(),mk=lastMonthKey();if(d>7||CLOSED()[mk]||!monthTx(mk).length)return'';const st=closeSteps(mk),n=st.filter(x=>x.done).length;
+  return`<button class="card insight" style="background:var(--accent-bg);border-color:#F7D9A4" data-act="closeopen" data-mk="${mk}"><span class="e">📅</span><div><b>Close ${MONTH[+mk.slice(5)-1]}</b><div class="sub">${n} of ${st.length} steps done · a quick tidy-up and last month’s summary.</div></div></button>`}
+function openClose(mk){const st=closeSteps(mk),L=monthTx(mk).filter(t=>!notMine(t)),T=totals(L),P=totals(monthTx(shiftMonth(mk,-1)).filter(t=>!notMine(t))),cats=byCategory(L).slice(0,3),B=budgetMonth(mk),name=MONTH[+mk.slice(5)-1];
+  const big=L.filter(t=>t.type==='expense').sort((a,b)=>b.amount-a.amount)[0],sk=S.wish.filter(w=>w.status==='skipped'&&localISO(new Date(w.decidedAt)).startsWith(mk)),pe=P.e>0?Math.round((T.e-P.e)/P.e*100):null;
+  openSheet(head(`Close ${name}`)+`<div class="card list" style="margin-top:0">${st.map(x=>`<div class="lrow" style="align-items:flex-start"><span class="ic sm" style="background:${x.done?'var(--inc-bg)':'#FFF0D6'}">${x.done?'✓':'○'}</span><span>${esc(x.t)}<small>${esc(x.s)}</small></span>${x.a?`<button class="chip" data-act="${x.a.act}" data-id="${esc(x.a.id||'')}" data-mk="${mk}">${esc(x.a.l)}</button>`:''}</div>`).join('')}</div>
+   <div class="sec">${name} at a glance</div>
+   <div class="card"><div class="sumrow"><div><div class="l">Spent</div><div class="v neg">${money(T.e)}</div></div><div><div class="l">Earned</div><div class="v pos">${money(T.i)}</div></div><div><div class="l">Saved</div><div class="v ${T.i-T.e<0?'neg':'pos'}">${money(T.i-T.e)}</div></div></div>
+    <div class="sub" style="margin-top:10px;text-align:center">${pe!=null?`Spending ${pe>0?`<span class="neg">up ${pe}%</span>`:`<span class="pos">down ${-pe}%</span>`} on ${MONTH[+shiftMonth(mk,-1).slice(5)-1]}`:''}${B&&B.bud>0?`${pe!=null?' · ':''}${B.spent<=B.bud?`<span class="pos">within budget</span> (${money(B.left)} left)`:`<span class="neg">${money(-B.left)} over budget</span>`}`:''}</div></div>
+   ${cats.length?`<div class="card"><div class="card-h"><h3>Top categories</h3></div>${cats.map(x=>`<div class="lg"><span>${x.c?x.c.emoji:''}</span><span class="n">${esc(x.c?x.c.name:'Other')}</span><span style="font-weight:650">${money(x.v)}</span></div>`).join('')}
+    ${big?`<div class="sub" style="margin-top:8px">Biggest buy: ${money(big.amount)}${big.note?` · ${esc(big.note)}`:''}</div>`:''}${sk.length?`<div class="sub" style="margin-top:4px">🌱 Skipped ${sk.length} wishlist item${sk.length===1?'':'s'}, ${money(sk.reduce((s,w)=>s+w.price,0))} kept</div>`:''}</div>`:''}
+   <button class="btn" data-act="closedone" data-mk="${mk}">${st.every(x=>x.done)?`Close ${name}`:`Close ${name} anyway`}</button>
+   <p class="hint">Closing just hides this reminder. Nothing is locked, and you can still edit ${name}’s transactions.</p>`,'closesheet')}
+
 /* ---------- safe to spend until payday ---------- */
 const SF=()=>{if(!S.settings.safe)S.settings.safe={payday:null,buffer:0,accs:{},owe:true};return S.settings.safe};
 const isSalaryCat=id=>{const c=catById(id);return!!c&&c.type==='income'&&/salary|pay ?roll|wage/.test(key(c.name))};
@@ -1765,6 +1824,12 @@ const A={
     if(!confirm(`Tag ${L.length} transaction${L.length===1?'':'s'} from ${dayLabel(from)} to ${dayLabel(to)} with “${g.name}”?`))return;for(const t of L)t.tags=[...(t.tags||[]),g.id];save('txns');render();toast(`Tagged ${L.length}`)},
   cardpay:el=>payCard(el.dataset.id), cardstmt:el=>{const id=el.dataset.id;closeAll();setTimeout(()=>openCardStmt(id),$('#sheets .ov')?240:0)}, cardstmtsave:()=>saveCardStmt(false), cardstmtclear:()=>saveCardStmt(true),
   safeopen:openSafe,
+  ngoff:el=>{NG()[el.dataset.k]=Date.now();save('settings');render()},
+  ngrecamt:el=>{const r=recById(el.dataset.id),v=+el.dataset.v;if(!r||!(v>0))return;r.amount=round2(v);save('recur');render();toast(`${r.note||'Recurring entry'} updated to ${money(v)}`)},
+  tabcat:el=>{UI.fCat=el.dataset.id;UI.fSub='*';UI.fAcc='';UI.fTag='';UI.q='';UI.searching=false;UI.txType='expense';UI.txMonth=curMonth();UI.tab='tx';render();scrollTo(0,0)},
+  closeopen:el=>{const mk=el.dataset.mk||lastMonthKey();closeAll();setTimeout(()=>openClose(mk),$('#sheets .ov')?240:0)},
+  closesync:async el=>{const mk=el.dataset.mk;toast('Syncing…');await syncNow(false);closeAll();setTimeout(()=>openClose(mk),300)},
+  closedone:el=>{const mk=el.dataset.mk;CLOSED()[mk]=Date.now();save('settings');closeAll();render();toast(`${MONTH[+mk.slice(5)-1]} closed ✓`)},
   fxcur:openFxPick, fxpick:el=>{const v=el.dataset.v;closeSheet();F.fxManual=false;if((F.fxCur||HOME_CUR)!==v)F.amountStr='';fxSet(v)},
   fxrate:openFxRate, fxratesave:()=>{const v=parseFloat(($$('#fxr').pop().value||'').replace(/[^0-9.]/g,''));if(!(v>0)){toast('Type how many per S$1');return}F.fxRate=1/v;F.fxSrc='your rate';F.fxManual=true;closeSheet();drawTx()},
   fxratelive:async()=>{if($('.fxrsheet'))closeSheet();F.fxManual=false;F.fxLast='rate';F.fxSgdStr='';const f=await fxFetch(F.fxCur);if(f){F.fxRate=f.v;F.fxSrc=f.day===today10()?'today’s rate':`rate from ${shortDate(f.day)}`;drawTx()}else toast('Couldn’t get a rate offline. Type one instead.')},
