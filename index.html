@@ -290,7 +290,7 @@ function vHome(){const mk=curMonth(),L=monthTx(mk),T=totals(L),cmp=compareMonth(
   ${banners()}${yearHomeCard()}${cardHomeCard()}${recurHomeCard()}${checkinHomeCard()}${tagHomeCard()}${oweHomeCard()}
   <div class="row2"><div class="stat exp"><div class="l">Expenses</div><div class="v">${money(T.e)}</div><div class="s">This month${arrow}</div></div>
   <div class="stat inc"><div class="l">Income</div><div class="v">${money(T.i)}</div><div class="s">This month</div></div></div>
-  ${budgetHomeCard()}
+  ${safeHomeCard()}${budgetHomeCard()}
   <button class="card balcard" data-act="tab" data-tab="acc"><span><div class="sub">Total balance · ${act.length} account${act.length===1?'':'s'}</div><div class="v ${net<0?'neg':''}">${money(net)}</div></span><span class="link">›</span></button>
   <div class="card"><div class="card-h"><h3>Spending overview</h3><span class="pill">${MON[+mk.slice(5)-1]} ${mk.slice(0,4)}</span></div>
   ${cats.length?`<div class="ov-wrap">${donut(parts,T.e,'Total',128)}${legend(parts,T.e)}</div>`:'<div class="empty">No spending yet this month. Tap + to add one.</div>'}</div>
@@ -656,6 +656,59 @@ async function restoreSnap(id){const x=(await Snap.list()).find(y=>y.id===id);if
 function sizeAmt(){for(const el of $$('.amtwrap input')){const n=Math.max(el.value.length,(el.placeholder||'').length,1);el.style.width=(n*0.62+0.3)+'em'}}
 {const _d=drawTx;drawTx=function(){_d();sizeAmt()}}
 {const _r=drawRecurForm;drawRecurForm=function(){_r();sizeAmt()}}
+/* ---------- safe to spend until payday ---------- */
+const SF=()=>{if(!S.settings.safe)S.settings.safe={payday:null,buffer:0,accs:{},owe:true};return S.settings.safe};
+const isSalaryCat=id=>{const c=catById(id);return!!c&&c.type==='income'&&/salary|pay ?roll|wage/.test(key(c.name))};
+/* payday: your setting, else the day Salary usually arrives (last 6 months), else a recurring Salary entry */
+function paydayDay(){const s=SF();if(+s.payday>0)return{day:+s.payday,how:'set'};
+  const since=localISO(new Date(Date.now()-186*864e5)),cnt={};for(const t of S.txns)if(t.type==='income'&&t.date>=since&&isSalaryCat(t.categoryId)){const d=+t.date.slice(8,10);cnt[d]=(cnt[d]||0)+1}
+  const best=Object.entries(cnt).sort((a,b)=>b[1]-a[1])[0];if(best)return{day:+best[0],how:'salary'};
+  const r=S.recur.find(r=>!r.paused&&r.type==='income'&&isSalaryCat(r.categoryId));if(r)return{day:+r.start.slice(8,10),how:'recurring'};return null}
+function nextPayday(){const p=paydayDay();if(!p)return null;const t=today10();let[y,m]=ym(t);let d=dOf(y,m,p.day);if(d<=t){[y,m]=nextMonth(y,m);d=dOf(y,m,p.day)}return{date:d,how:p.how,day:p.day}}
+const safeAcc=a=>!a.archived&&a.type!=='card'&&(SF().accs[a.id]!=null?SF().accs[a.id]:['bank','cash','ewallet'].includes(a.type));
+function safeCalc(){const pd=nextPayday();if(!pd)return null;const t=today10(),bal=balances(),s=SF();
+  const accs=S.accounts.filter(safeAcc),have=round2(accs.reduce((x,a)=>x+(bal[a.id]||0),0));
+  const cards=S.accounts.filter(a=>!a.archived&&a.type==='card').map(a=>({a,v:Math.max(0,-(bal[a.id]||0))})).filter(x=>x.v>0),cardOwed=round2(cards.reduce((x,c)=>x+c.v,0));
+  const spendIds=new Set(accs.map(a=>a.id)),before=addDays(pd.date,-1),bills=[],ins=[];
+  for(const r of S.recur){if(r.paused)continue;const done=new Set(r.handled||[]);
+    for(const d of occurrences(r,before)){if(d<(r.from||r.start)||done.has(d))continue;
+      const item={r,d,v:r.amount,name:r.note||recLabel(r).name,pending:d<=t};
+      if(r.type==='expense')bills.push(item);
+      else if(r.type==='transfer'&&spendIds.has(r.accountId)&&!spendIds.has(r.toAccountId)&&accById(r.toAccountId)?.type!=='card')bills.push({...item,name:r.note||`To ${accById(r.toAccountId)?.name||'savings'}`});
+      else if(r.type==='income'&&!isSalaryCat(r.categoryId)&&spendIds.has(r.accountId))ins.push(item)}}
+  bills.sort((a,b)=>a.d<b.d?-1:1);ins.sort((a,b)=>a.d<b.d?-1:1);
+  const billSum=round2(bills.reduce((x,b)=>x+b.v,0)),inSum=round2(ins.reduce((x,b)=>x+b.v,0)),owe=s.owe!==false?iouTotal():0,buf=+s.buffer||0;
+  const safe=round2(have-cardOwed-billSum-owe-buf+inSum),days=Math.max(1,Math.round((new Date(pd.date+'T00:00')-new Date(t+'T00:00'))/864e5));
+  // what you usually spend a day, leaving out recurring bills and Pay First (last 90 days)
+  const since=addDays(t,-90),usual=round2(S.txns.filter(x=>x.type==='expense'&&x.date.slice(0,10)>since&&x.date.slice(0,10)<=t&&!x.recur&&!isPayFirst(x.categoryId)).reduce((a,x)=>a+x.amount,0)/90);
+  return{pd,days,have,accs,cards,cardOwed,bills,billSum,ins,inSum,owe,buf,safe,perDay:round2(safe/days),usual}}
+function safeHomeCard(){if(!S.accounts.length)return'';const C=safeCalc();
+  if(!C)return`<button class="card" data-act="safeopen"><div class="card-h"><h3>Safe to spend</h3></div><div class="sub" style="line-height:1.5">Tell Pocketbook when you get paid to see how much is free until then.</div></button>`;
+  const ok=C.perDay>=C.usual,tight=C.safe<=0;
+  return`<button class="card" data-act="safeopen"><div class="card-h"><h3>Safe to spend</h3><span class="pill">until ${shortDate(C.pd.date)}</span></div>
+   <div style="display:flex;justify-content:space-between;align-items:baseline"><span style="font-size:24px;font-weight:700;color:${tight?'var(--exp)':'inherit'}">${tight?'−'+money(-C.safe):money(C.safe)}</span><span class="sub">${C.days} day${C.days===1?'':'s'} to payday</span></div>
+   <div class="sub" style="margin-top:4px">${tight?'Bills and card payments are more than what’s in your accounts.':`About <b style="color:var(--ink)">${money(C.perDay)}</b> a day${C.usual>0?` · you usually spend ${money(C.usual)}`:''}`}</div>
+   ${!tight&&C.usual>0?`<div class="sub" style="font-size:12.5px;margin-top:4px;color:${ok?'var(--inc)':'#B9771F'};font-weight:650">${ok?'✓ On track':'⚠ Tighter than usual: spend a bit less each day'}</div>`:''}</button>`}
+function openSafe(){const C=safeCalc(),s=SF(),pd=paydayDay();
+  const line=(l,v,cls='',sub='')=>`<div class="lg"><span class="n">${l}${sub?`<small style="display:block;color:var(--muted);font-size:12px">${sub}</small>`:''}</span><span class="${cls}" style="font-weight:650">${v}</span></div>`;
+  openSheet(head('Safe to spend')+`${C?`<div class="card" style="margin-top:0"><div class="sub">Free until payday, ${dayLabel(C.pd.date)}</div><div class="big ${C.safe<0?'neg':''}">${C.safe<0?'−'+money(-C.safe):money(C.safe)}</div><div class="sub">${C.safe>0?`About ${money(C.perDay)} a day for ${C.days} day${C.days===1?'':'s'}`:'Nothing free until payday'}${C.usual>0?` · usual ${money(C.usual)} a day`:''}</div></div>
+   <div class="card"><div class="card-h"><h3>How it’s worked out</h3></div>
+    ${line('In your everyday accounts',money(C.have),'',esc(C.accs.map(a=>a.name).join(', '))||'None chosen')}
+    ${C.cardOwed?line('Owed on credit cards','−'+money(C.cardOwed),'neg',esc(C.cards.map(c=>`${c.a.name} ${money(c.v)}`).join(', '))):''}
+    ${C.bills.length?line(`Bills before payday (${C.bills.length})`,'−'+money(C.billSum),'neg',esc(C.bills.slice(0,6).map(b=>`${b.name} ${shortDate(b.d)}${b.pending?' (to confirm)':''}`).join(', '))+(C.bills.length>6?'…':'')):''}
+    ${C.inSum?line('Income before payday','+'+money(C.inSum),'pos',esc(C.ins.map(b=>`${b.name} ${shortDate(b.d)}`).join(', '))):''}
+    ${C.owe?line('Money you owe people','−'+money(C.owe),'neg'):''}
+    ${C.buf?line('Kept aside','−'+money(C.buf),'neg'):''}
+    <div style="border-top:1px solid var(--line);margin-top:8px;padding-top:8px">${line('<b>Safe to spend</b>',`<b>${money(C.safe)}</b>`)}</div></div>
+   <p class="hint">Recurring bills come from your recurring entries, so the more you set up there, the more accurate this is. Your usual spending leaves out recurring bills and Pay First.</p>`
+   :'<p class="hint" style="margin:0 2px">Pocketbook couldn’t find when you get paid. Set your payday below.</p>'}
+   <div class="sec">Settings</div>
+   <label class="f" style="margin-top:6px">Payday</label><select class="in" data-sf="payday"><option value="">${pd&&pd.how!=='set'?`Detected: the ${pd.day}${[,'st','nd','rd'][pd.day%10>3||Math.floor(pd.day%100/10)===1?0:pd.day%10]||'th'} (from your ${pd.how==='salary'?'Salary':'recurring Salary'})`:'Choose a day'}</option>${Array.from({length:31},(_,i)=>`<option value="${i+1}" ${+s.payday===i+1?'selected':''}>The ${i+1}${[,'st','nd','rd'][(i+1)%10>3||Math.floor((i+1)%100/10)===1?0:(i+1)%10]||'th'} of each month${i+1>28?' (or the last day)':''}</option>`).join('')}</select>
+   <label class="f">Always keep aside <span class="opt">(optional)</span></label><div class="row-e"><span class="in" style="width:auto;flex:none;color:var(--muted)">$</span><input class="in" data-sf="buffer" inputmode="decimal" value="${s.buffer?esc(String(s.buffer)):''}" placeholder="e.g. 200"></div>
+   <label class="tog"><input type="checkbox" data-sf="owe" ${s.owe!==false?'checked':''}> Take off money I owe people</label>
+   <label class="f">Everyday accounts</label><div class="card list" style="margin-top:0">${accList().filter(a=>!a.archived&&a.type!=='card').map(a=>`<label class="lrow" style="cursor:pointer"><span class="ic sm" style="background:#FFF0D6">${a.emoji}</span><span>${esc(a.name)}<small>${ACC_TYPES[a.type]?.label||'Other'}</small></span><input type="checkbox" data-sfacc="${a.id}" ${safeAcc(a)?'checked':''} style="width:20px;height:20px;accent-color:var(--accent)"></label>`).join('')}</div>
+   <p class="hint">Savings and investment accounts are left out at first, because that money isn’t for day-to-day spending. Credit cards always count as money already spent.</p>`,'safesheet')}
+
 /* ---------- foreign currency (totals stay in SGD) ---------- */
 const HOME_CUR='SGD';
 const CURS=[['JPY','Japanese yen'],['KRW','Korean won'],['THB','Thai baht'],['MYR','Malaysian ringgit'],['IDR','Indonesian rupiah'],['VND','Vietnamese dong'],['PHP','Philippine peso'],['TWD','Taiwan dollar'],['HKD','Hong Kong dollar'],['CNY','Chinese yuan'],['MOP','Macau pataca'],['USD','US dollar'],['EUR','Euro'],['GBP','British pound'],['AUD','Australian dollar'],['NZD','New Zealand dollar'],['CHF','Swiss franc'],['CAD','Canadian dollar'],['INR','Indian rupee'],['AED','UAE dirham'],['TRY','Turkish lira'],['KHR','Cambodian riel'],['LKR','Sri Lankan rupee']];
@@ -1711,6 +1764,7 @@ const A={
     const L=S.txns.filter(t=>{const d=t.date.slice(0,10);return d>=from&&d<=to&&!(t.tags||[]).includes(g.id)});if(!L.length){toast('Everything in those dates is already tagged');return}
     if(!confirm(`Tag ${L.length} transaction${L.length===1?'':'s'} from ${dayLabel(from)} to ${dayLabel(to)} with “${g.name}”?`))return;for(const t of L)t.tags=[...(t.tags||[]),g.id];save('txns');render();toast(`Tagged ${L.length}`)},
   cardpay:el=>payCard(el.dataset.id), cardstmt:el=>{const id=el.dataset.id;closeAll();setTimeout(()=>openCardStmt(id),$('#sheets .ov')?240:0)}, cardstmtsave:()=>saveCardStmt(false), cardstmtclear:()=>saveCardStmt(true),
+  safeopen:openSafe,
   fxcur:openFxPick, fxpick:el=>{const v=el.dataset.v;closeSheet();F.fxManual=false;if((F.fxCur||HOME_CUR)!==v)F.amountStr='';fxSet(v)},
   fxrate:openFxRate, fxratesave:()=>{const v=parseFloat(($$('#fxr').pop().value||'').replace(/[^0-9.]/g,''));if(!(v>0)){toast('Type how many per S$1');return}F.fxRate=1/v;F.fxSrc='your rate';F.fxManual=true;closeSheet();drawTx()},
   fxratelive:async()=>{if($('.fxrsheet'))closeSheet();F.fxManual=false;F.fxLast='rate';F.fxSgdStr='';const f=await fxFetch(F.fxCur);if(f){F.fxRate=f.v;F.fxSrc=f.day===today10()?'today’s rate':`rate from ${shortDate(f.day)}`;drawTx()}else toast('Couldn’t get a rate offline. Type one instead.')},
@@ -1777,6 +1831,10 @@ const onField=e=>{const el=e.target;
   else if(el.dataset.fx&&F&&e.type==='input'){const v=el.value.replace(/[^0-9.]/g,'').replace(/(\..*)\./g,'$1');if(v!==el.value)el.value=v;
     if(el.dataset.fx==='rate'){const x=parseFloat(v);F.fxLast='rate';F.fxSgdStr='';F.fxRate=x>0?1/x:null;F.fxSrc=x>0?'your rate':'';F.fxManual=true;fxSync('rate')}
     else{F.fxLast='sgd';F.fxSgdStr=v;F.fxManual=true;fxSync('sgd')}}
+  else if((el.dataset.sf||el.dataset.sfacc)&&e.type==='change'){const s=SF();
+    if(el.dataset.sfacc)s.accs[el.dataset.sfacc]=el.checked;else if(el.dataset.sf==='owe')s.owe=el.checked;else if(el.dataset.sf==='payday')s.payday=el.value?+el.value:null;
+    else{const v=parseFloat(el.value.replace(/[^0-9.]/g,''));s.buffer=v>0?round2(v):0}
+    save('settings');render();const st=$('.safesheet .panel')?.scrollTop;closeSheet();setTimeout(()=>{openSafe();const p=$('.safesheet .panel');if(p)p.scrollTop=st||0},240)}
   else if(el.dataset.drv&&e.type==='change'){const D=DRV();if(D){D.on=el.checked;save('settings');toast(el.checked?'Daily Drive backups on':'Daily Drive backups off')}}
   else if(el.dataset.sp&&SP){const r=SP.rows[+el.dataset.i];if(!r)return;if(el.dataset.sp==='name'){r.name=el.value;return}
     const v=el.value.replace(/[^0-9.]/g,'');r.amt=v;if(e.type==='change')drawSplit()}
