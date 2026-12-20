@@ -1,5 +1,5 @@
 // Pocketbook offline cache. Bump VERSION whenever you upload new files.
-const VERSION = 'pocketbook-v29';
+const VERSION = 'pocketbook-v30';
 const ASSETS = [
   './',
   './index.html',

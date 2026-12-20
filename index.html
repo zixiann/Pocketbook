@@ -91,7 +91,7 @@ h1{font-size:27px;font-weight:700;margin:6px 0 2px;letter-spacing:-.4px}
 .seg button.on.expense{background:var(--exp)}.seg button.on.income{background:var(--inc)}.seg button.on.transfer{background:var(--xfer)}
 .amtwrap{display:flex;align-items:center;justify-content:center;gap:4px;margin:18px 0 6px;font-size:40px;font-weight:700}
 .amtwrap span{color:var(--muted);font-size:30px}
-.amtwrap input{border:0;background:transparent;font:inherit;width:220px;text-align:left;outline:none;color:var(--text);padding:0}
+.amtwrap input{border:0;background:transparent;font:inherit;width:4ch;min-width:2ch;max-width:260px;text-align:center;outline:none;color:var(--text);padding:0;field-sizing:content}
 .amtwrap.expense input{color:var(--exp)}.amtwrap.income input{color:var(--inc)}.amtwrap.transfer input{color:var(--xfer)}
 label.f{display:block;font-size:13px;color:var(--muted);font-weight:650;margin:16px 0 7px}
 .opt{font-weight:400}
@@ -166,7 +166,7 @@ input[type=datetime-local].in{min-height:48px}
 <div id="toast" role="status"></div>
 <script>
 'use strict';
-const APP_VERSION='29';
+const APP_VERSION='30';
 /* ---------- helpers ---------- */
 const $=(s,r=document)=>r.querySelector(s), $$=(s,r=document)=>[...r.querySelectorAll(s)];
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -408,7 +408,7 @@ function drawTx(){const b=$('.txsheet .body');if(!b)return;const cats=S.categori
   const opts=(sel,ph)=>(ph?`<option value="">${ph}</option>`:'')+accs.map(a=>`<option value="${a.id}" ${a.id===sel?'selected':''}>${a.emoji} ${esc(a.name)}</option>`).join('');
   b.innerHTML=`${favChips()}<div class="seg">${['expense','income','transfer'].map(k=>`<button class="${F.type===k?'on '+k:''}" data-act="ftype" data-v="${k}">${LBL[k]}</button>`).join('')}</div>
   <div class="amtwrap ${F.type}"><span>${F.fxCur&&F.type!=='transfer'?esc(curSym(F.fxCur)):'$'}</span><input id="f-amt" data-in="amountStr" inputmode="decimal" placeholder="${F.fxCur&&F.type!=='transfer'&&!curDigits(F.fxCur)?'0':'0.00'}" value="${esc(F.amountStr)}" autocomplete="off" aria-label="Amount"></div>
-  ${F.type!=='transfer'?`<div style="text-align:center;margin:-6px 0 8px"><button class="chip ${F.fxCur?'on':''}" data-act="fxcur" style="padding:5px 12px;font-size:13px">💱 ${F.fxCur||'SGD'} ▾</button></div>${fxLine()}`:''}
+  ${F.type!=='transfer'?`<div style="text-align:center;margin:4px 0 12px"><button class="chip ${F.fxCur?'on':''}" data-act="fxcur" style="padding:5px 12px;font-size:13px">💱 ${F.fxCur||'SGD'} ▾</button></div>${fxLine()}`:''}
   ${F.type==='transfer'?`<label class="f">From</label><select class="in" data-in="accountId">${opts(F.accountId)}</select><label class="f">To</label><select class="in" data-in="toAccountId">${opts(F.toAccountId,'Choose an account')}</select>`
   :`<label class="f">Category</label><div class="cats">${cats.map(x=>`<button class="cat ${x.id===F.categoryId?'on':''}" data-act="fcat" data-id="${x.id}"><span class="e" style="background:${x.color}55">${x.emoji}</span>${esc(x.name).replace(/\//g,'/<wbr>')}</button>`).join('')}</div>
    ${c?`<label class="f">Subcategory <span class="opt">(optional)</span></label><div class="chips">${c.subs.map(s=>`<button class="chip ${F.sub===s?'on':''}" data-act="fsub" data-v="${esc(s)}">${esc(s)}</button>`).join('')}<button class="chip add" data-act="fsubadd">＋ New</button></div>`:''}
@@ -653,6 +653,9 @@ async function restoreSnap(id){const x=(await Snap.list()).find(y=>y.id===id);if
   await Snap.take('before restore');const d=x.data;
   S={accounts:d.accounts,categories:d.categories,txns:d.txns,settings:{...(d.settings||{}),onboarded:true},wish:Array.isArray(d.wish)?d.wish:S.wish,recur:Array.isArray(d.recur)?d.recur:S.recur,fav:Array.isArray(d.fav)?d.fav:S.fav,tags:Array.isArray(d.tags)?d.tags:S.tags,iou:Array.isArray(d.iou)?d.iou:S.iou};sortTx();fixColours();await save();closeAll();render();toast('Restored from '+when)}
 
+function sizeAmt(){for(const el of $$('.amtwrap input')){const n=Math.max(el.value.length,(el.placeholder||'').length,1);el.style.width=(n*0.62+0.3)+'em'}}
+{const _d=drawTx;drawTx=function(){_d();sizeAmt()}}
+{const _r=drawRecurForm;drawRecurForm=function(){_r();sizeAmt()}}
 /* ---------- foreign currency (totals stay in SGD) ---------- */
 const HOME_CUR='SGD';
 const CURS=[['JPY','Japanese yen'],['KRW','Korean won'],['THB','Thai baht'],['MYR','Malaysian ringgit'],['IDR','Indonesian rupiah'],['VND','Vietnamese dong'],['PHP','Philippine peso'],['TWD','Taiwan dollar'],['HKD','Hong Kong dollar'],['CNY','Chinese yuan'],['MOP','Macau pataca'],['USD','US dollar'],['EUR','Euro'],['GBP','British pound'],['AUD','Australian dollar'],['NZD','New Zealand dollar'],['CHF','Swiss franc'],['CAD','Canadian dollar'],['INR','Indian rupee'],['AED','UAE dirham'],['TRY','Turkish lira'],['KHR','Cambodian riel'],['LKR','Sri Lankan rupee']];
@@ -1766,7 +1769,7 @@ const A={
 };
 document.addEventListener('click',e=>{const el=e.target.closest('[data-act]');if(!el||el.disabled)return;const f=A[el.dataset.act];if(f){e.preventDefault();f(el,e)}});
 const onField=e=>{const el=e.target;
-  if(el.dataset.in&&F){F[el.dataset.in]=el.value;if(el.dataset.in==='note'&&e.type==='input')drawNoteAC();if(el.dataset.in==='amountStr'){const v=el.value.replace(/[^0-9.]/g,'').replace(/(\..*)\./g,'$1').replace(/^(\d*\.\d{0,2}).*$/,'$1');if(v!==el.value)el.value=v;F.amountStr=v}if(F.fxCur)refreshFxLine()}
+  if(el.dataset.in&&F){F[el.dataset.in]=el.value;if(el.dataset.in==='note'&&e.type==='input')drawNoteAC();if(el.dataset.in==='amountStr'){const v=el.value.replace(/[^0-9.]/g,'').replace(/(\..*)\./g,'$1').replace(/^(\d*\.\d{0,2}).*$/,'$1');if(v!==el.value)el.value=v;F.amountStr=v}if(F.fxCur)refreshFxLine();if(el.dataset.in==='amountStr')sizeAmt()}
   else if(el.dataset.set){S.settings[el.dataset.set]=el.value.trim();clearTimeout(onField._t);onField._t=setTimeout(()=>{save('settings');render()},300)}
   else if(el.dataset.imp&&IMP){IMP.map[el.dataset.imp]=el.value}
   else if(el.dataset.sym&&e.type==='change'){SY().map[el.dataset.sym][el.dataset.id]=el.value;save('settings')}
@@ -1784,7 +1787,7 @@ const onField=e=>{const el=e.target;
     if(k==='amountStr'){const v=el.value.replace(/[^0-9.]/g,'').replace(/(\..*)\./g,'$1').replace(/^(\d*\.\d{0,2}).*$/,'$1');if(v!==el.value)el.value=v;FV.amountStr=v;return}
     FV[k]=el.value;if(e.type==='change'&&k==='categoryId'){FV.sub='';const st=$('.fvsheet .panel').scrollTop;drawFavForm();$('.fvsheet .panel').scrollTop=st}}
   else if(el.dataset.rc&&RF){const k=el.dataset.rc;if(el.type==='checkbox'){RF[k]=el.checked;return}
-    if(k==='amountStr'){const v=el.value.replace(/[^0-9.]/g,'').replace(/(\..*)\./g,'$1').replace(/^(\d*\.\d{0,2}).*$/,'$1');if(v!==el.value)el.value=v;RF.amountStr=v;return}
+    if(k==='amountStr'){const v=el.value.replace(/[^0-9.]/g,'').replace(/(\..*)\./g,'$1').replace(/^(\d*\.\d{0,2}).*$/,'$1');if(v!==el.value)el.value=v;RF.amountStr=v;sizeAmt();return}
     RF[k]=el.value;if(e.type==='change'&&k==='categoryId')RF.sub='';if(e.type==='change'&&['categoryId','freq','start'].includes(k)){const st=$('.rcsheet .panel').scrollTop;drawRecurForm();$('.rcsheet .panel').scrollTop=st}}
   else if(el.dataset.wq!=null){const b=$('#w-buy');if(b)b.disabled=!$$('[data-wq]').every(x=>x.checked)}
   else if(el.id==='w-price'){wWaitHint()}
