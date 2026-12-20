@@ -166,7 +166,7 @@ input[type=datetime-local].in{min-height:48px}
 <div id="toast" role="status"></div>
 <script>
 'use strict';
-const APP_VERSION='27';
+const APP_VERSION='28';
 /* ---------- helpers ---------- */
 const $=(s,r=document)=>r.querySelector(s), $$=(s,r=document)=>[...r.querySelectorAll(s)];
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -636,7 +636,7 @@ const Snap={
 async function openSnaps(){const L=await Snap.list();
   const row=x=>{const d=new Date(x.at);return`<div class="lrow"><span>${dayLabel(x.day)}, ${time12(localISO(d))}<small>${SNAP_LBL[x.reason]||x.reason} · ${x.n} transactions · ${x.a} accounts</small></span><button class="chip" data-act="snaprestore" data-id="${x.id}">Restore</button></div>`};
   openSheet(head('Automatic backups')+`<p class="hint" style="margin:0 2px 4px">Pocketbook saves a copy of your data inside the app the first time you open it each day, and before imports, restores and erasing. It keeps the last 7 days, plus one a week for the 4 weeks before that.</p>
-  <p class="hint" style="margin:0 2px">These copies live on this phone with your data. If the phone is lost or the app is deleted, they go too, so still save a backup to Files or iCloud now and then.</p>
+  <p class="hint" style="margin:0 2px">These copies live on this phone with your data. If the phone is lost or the app is deleted, they go too. Google Drive backups (in Settings) keep a copy off the phone every day.</p>
   ${Snap.ok()?(L.length?`<div class="card list">${L.map(row).join('')}</div>`:'<div class="empty">No copies yet. One is saved automatically once you have data.</div>')+`<button class="btn ghost" data-act="snapnow">Save a copy now</button>`
    :'<div class="empty">Automatic backups aren’t available in this browser.</div>'}`,'snapsheet')}
 async function restoreSnap(id){const x=(await Snap.list()).find(y=>y.id===id);if(!x)return;
@@ -645,6 +645,39 @@ async function restoreSnap(id){const x=(await Snap.list()).find(y=>y.id===id);if
   await Snap.take('before restore');const d=x.data;
   S={accounts:d.accounts,categories:d.categories,txns:d.txns,settings:{...(d.settings||{}),onboarded:true},wish:Array.isArray(d.wish)?d.wish:S.wish,recur:Array.isArray(d.recur)?d.recur:S.recur,fav:Array.isArray(d.fav)?d.fav:S.fav,tags:Array.isArray(d.tags)?d.tags:S.tags,iou:Array.isArray(d.iou)?d.iou:S.iou};sortTx();fixColours();await save();closeAll();render();toast('Restored from '+when)}
 
+/* ---------- Google Drive backups (sent through your sheet's Pocketbook script) ---------- */
+const DRV=()=>{const sy=S.settings.sync;if(!sy)return null;if(!sy.drive)sy.drive={on:true};return sy.drive};
+const driveReady=()=>!!(S.settings.sync&&S.settings.sync.layout);
+function backupData(){return{app:'Pocketbook',version:1,exportedAt:new Date().toISOString(),accounts:S.accounts,categories:S.categories,txns:S.txns,settings:S.settings,wish:S.wish,recur:S.recur,fav:S.fav,tags:S.tags,iou:S.iou}}
+async function driveBackup(silent){const D=DRV();if(!driveReady()||!D)return false;D.tried=Date.now();
+  try{const j=await callSheet({action:'backup',data:backupData()});D.last=Date.now();D.lastName=j.result&&j.result.name;D.kept=j.result&&j.result.kept;delete D.error;
+    S.settings.lastBackup=D.last;await save('settings');if(!silent){toast('Saved to Google Drive');render();refreshDrive()}return true}
+  catch(e){D.error=/unknown action/i.test(e.message)?'old-script':e.message;await save('settings');if(!silent){alert(D.error==='old-script'?'Your sheet’s Pocketbook script needs updating before it can save to Drive.':'Couldn’t save to Drive: '+e.message);refreshDrive()}return false}}
+function driveAuto(){const D=DRV();if(!driveReady()||!D||D.on===false||!navigator.onLine||!S.txns.length)return;
+  if(D.last&&localISO(new Date(D.last)).slice(0,10)===today10())return;if(D.error&&D.tried&&Date.now()-D.tried<6*36e5)return;driveBackup(true)}
+function driveStatus(){const D=DRV();if(!driveReady())return'Connect Google Sheets sync first';if(D.error==='old-script')return'Update your sheet’s script to turn on';
+  if(D.on===false)return'Off';if(D.last)return`Last saved ${relDays(D.last)}, ${time12(localISO(new Date(D.last)))}`;return D.error?'Couldn’t save last time':'Saves once a day'}
+let driveList=null;
+function openDrive(){driveList=null;openSheet(head('Google Drive backups')+'<div class="body"></div>','drvsheet');refreshDrive()}
+function refreshDrive(){const b=$('.drvsheet .body');if(!b)return;const D=DRV();
+  if(!driveReady()){b.innerHTML=`<p class="hint" style="margin:0 2px">Drive backups go through the same script as Google Sheets sync, so connect that first.</p><button class="btn" data-act="sync">Set up Google Sheets sync</button>`;return}
+  const err=D.error==='old-script'?`<div class="card" style="background:var(--exp-bg);border-color:#F6D3CF"><b>Your sheet’s script needs updating</b><div class="sub" style="margin-top:4px;line-height:1.5">Paste the new Pocketbook script into the Budget Tracker (Extensions → Apps Script), run pocketbookSetup once to allow Drive, then Deploy → Manage deployments → edit → New version.</div></div>`
+    :D.error?`<div class="card" style="background:var(--exp-bg);border-color:#F6D3CF"><b>Last try didn’t work</b><div class="sub" style="margin-top:4px">${esc(D.error)}</div></div>`:'';
+  b.innerHTML=`<p class="hint" style="margin:0 2px 4px">Once a day, the first time you open Pocketbook online, a full copy of your data is saved to a “Pocketbook backups” folder in your Google Drive. The newest 30 are kept. If you lose your phone, install Pocketbook again, connect the sheet, and restore from here.</p>
+   ${err}
+   <div class="card"><div class="sub">Last saved to Drive</div><div style="font-size:18px;font-weight:700;margin-top:2px">${D.last?`${dayLabel(localISO(new Date(D.last)).slice(0,10))}, ${time12(localISO(new Date(D.last)))}`:'Not yet'}</div>${D.lastName?`<div class="sub" style="font-size:12.5px;margin-top:2px">${esc(D.lastName)}${D.kept?` · ${D.kept} kept`:''}</div>`:''}</div>
+   <label class="tog"><input type="checkbox" data-drv="on" ${D.on!==false?'checked':''}> Back up to Drive every day</label>
+   <button class="btn" data-act="drvnow">Back up to Drive now</button>
+   <div class="sec">Restore from Drive</div>
+   ${driveList===null?`<button class="btn ghost" data-act="drvlist">Show my Drive backups</button>`
+    :driveList==='loading'?'<div class="empty">Getting your backups…</div>'
+    :driveList.length?`<div class="card list">${driveList.map(x=>`<div class="lrow"><span>${dayLabel(localISO(new Date(x.at)).slice(0,10))}, ${time12(localISO(new Date(x.at)))}<small>${(x.size/1024).toFixed(0)} KB</small></span><button class="chip" data-act="drvrestore" data-id="${esc(x.id)}" data-at="${x.at}">Restore</button></div>`).join('')}</div>`
+    :'<div class="empty">No backups in Drive yet.</div>'}
+   <p class="hint">Your Google Sheets sync settings stay as they are now when you restore from Drive.</p>`}
+function applyBackup(d,label,keepSync){const sync=S.settings.sync;
+  S={accounts:d.accounts,categories:d.categories,txns:d.txns,settings:{...(d.settings||{}),onboarded:true},wish:Array.isArray(d.wish)?d.wish:S.wish,recur:Array.isArray(d.recur)?d.recur:S.recur,fav:Array.isArray(d.fav)?d.fav:S.fav,tags:Array.isArray(d.tags)?d.tags:S.tags,iou:Array.isArray(d.iou)?d.iou:S.iou};
+  if(keepSync&&sync)S.settings.sync=sync;sortTx();fixColours();return save().then(()=>{closeAll();render();toast(label)})}
+
 /* ---------- files: backup, restore, CSV ---------- */
 function pickFile(accept){return new Promise(res=>{const i=document.createElement('input');i.type='file';i.accept=accept;i.style.display='none';
   i.onchange=()=>{res(i.files[0]||null);i.remove()};document.body.appendChild(i);i.click()})}
@@ -652,7 +685,7 @@ async function shareOrDownload(blob,name){const file=new File([blob],name,{type:
   if(isMobile&&navigator.canShare&&navigator.canShare({files:[file]})){try{await navigator.share({files:[file]});return true}catch(e){if(e.name==='AbortError')return false}}
   const url=URL.createObjectURL(blob),a=document.createElement('a');a.href=url;a.download=name;document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),5000);return true}
 async function doBackup(){if(!S.txns.length&&!S.accounts.length&&!S.wish.length&&!S.recur.length&&!S.fav.length&&!S.tags.length&&!S.iou.length)return toast('Nothing to back up yet');
-  const data={app:'Pocketbook',version:1,exportedAt:new Date().toISOString(),accounts:S.accounts,categories:S.categories,txns:S.txns,settings:S.settings,wish:S.wish,recur:S.recur,fav:S.fav,tags:S.tags,iou:S.iou};
+  const data=backupData();
   const ok=await shareOrDownload(new Blob([JSON.stringify(data)],{type:'application/json'}),`Pocketbook backup ${localISO(new Date()).slice(0,10)}.json`);
   if(ok){S.settings.lastBackup=Date.now();await save('settings');render();toast('Backup saved')}}
 async function doRestore(){const f=await pickFile('.json,application/json');if(!f)return;
@@ -671,6 +704,7 @@ function openSettings(){const st=S.settings,li=st.lastImport;
   <div class="sec">Organise</div><div class="card list"><button class="lrow" data-act="cats"><span class="ic sm" style="background:#FDECEA">🏷️</span><span>Categories and subcategories</span><i>›</i></button><button class="lrow" data-act="wishset"><span class="ic sm" style="background:#FFF0D6">⏳</span><span>Wishlist waiting rules</span><i>›</i></button><button class="lrow" data-act="rcpage"><span class="ic sm" style="background:#E8EEF6">🔁</span><span>Recurring transactions</span><i>›</i></button><button class="lrow" data-act="favpage"><span class="ic sm" style="background:#FFF0D6">⭐</span><span>Quick-add favourites</span><i>›</i></button><button class="lrow" data-act="tagspage"><span class="ic sm" style="background:#FFF0D6">🏷️</span><span>Tags for trips and events</span><i>›</i></button><button class="lrow" data-act="owepage" data-v="in"><span class="ic sm" style="background:#E9F4EA">🤝</span><span>Money owed<small>Who owes me, and what I owe</small></span><i>›</i></button><button class="lrow" data-act="ckset"><span class="ic sm" style="background:#E9F4EA">🧾</span><span>Balance check-ins<small>${(st.checkin&&st.checkin.freq==="off")?"Off":(st.checkin&&st.checkin.freq==="monthly")?"Monthly":"Weekly"}</small></span><i>›</i></button></div>
   <div class="sec">Backup and restore</div><div class="card list">
    <button class="lrow" data-act="backup"><span class="ic sm" style="background:#E9F4EA">💾</span><span>Back up now<small>${st.lastBackup?'Last backup '+relDays(st.lastBackup):'Never backed up'}</small></span><i>›</i></button>
+   <button class="lrow" data-act="drive"><span class="ic sm" style="background:#E8EEF6">☁️</span><span>Google Drive backups<small>${esc(driveStatus())}</small></span><i>›</i></button>
    <button class="lrow" data-act="snaps"><span class="ic sm" style="background:#FFF0D6">🕒</span><span>Automatic backups<small>${lastSnapAt?'Last saved '+relDays(lastSnapAt)+' · kept on this phone':'Saved daily on this phone'}</small></span><i>›</i></button>
    <button class="lrow" data-act="restore"><span class="ic sm" style="background:#FFF0D6">♻️</span><span>Restore from a backup file</span><i>›</i></button>
    <button class="lrow" data-act="csv"><span class="ic sm" style="background:#E8EEF6">📄</span><span>Export transactions as CSV</span><i>›</i></button></div>
@@ -1614,6 +1648,13 @@ const A={
     const L=S.txns.filter(t=>{const d=t.date.slice(0,10);return d>=from&&d<=to&&!(t.tags||[]).includes(g.id)});if(!L.length){toast('Everything in those dates is already tagged');return}
     if(!confirm(`Tag ${L.length} transaction${L.length===1?'':'s'} from ${dayLabel(from)} to ${dayLabel(to)} with “${g.name}”?`))return;for(const t of L)t.tags=[...(t.tags||[]),g.id];save('txns');render();toast(`Tagged ${L.length}`)},
   cardpay:el=>payCard(el.dataset.id), cardstmt:el=>{const id=el.dataset.id;closeAll();setTimeout(()=>openCardStmt(id),$('#sheets .ov')?240:0)}, cardstmtsave:()=>saveCardStmt(false), cardstmtclear:()=>saveCardStmt(true),
+  drive:()=>{closeAll();setTimeout(openDrive,240)}, drvnow:async()=>{toast('Saving to Drive…');await driveBackup(false)},
+  drvlist:async()=>{driveList='loading';refreshDrive();try{const j=await callSheet({action:'backups'});driveList=j.backups||[]}catch(e){driveList=null;const D=DRV();if(/unknown action/i.test(e.message)){D.error='old-script';save('settings')}else alert('Couldn’t list Drive backups: '+e.message)}refreshDrive()},
+  drvrestore:async el=>{const when=`${dayLabel(localISO(new Date(+el.dataset.at)).slice(0,10))}, ${time12(localISO(new Date(+el.dataset.at)))}`;
+    toast('Getting the backup…');let d;try{d=(await callSheet({action:'getBackup',id:el.dataset.id})).backup}catch(e){alert('Couldn’t get that backup: '+e.message);return}
+    if(!d||d.app!=='Pocketbook'||!Array.isArray(d.txns)||!Array.isArray(d.accounts)||!Array.isArray(d.categories)){alert('That file isn’t a Pocketbook backup.');return}
+    if(!confirm(`Replace everything on this phone with the Drive backup from ${when}?\n\n${d.txns.length} transactions, ${d.accounts.length} accounts.\nA copy of what you have now is saved on the phone first, so you can undo this.`))return;
+    await Snap.take('before restore');await applyBackup(d,'Restored from Drive ('+when+')',true)},
   ckopen:()=>{const keep=CI.done&&!CI.only&&Object.keys(CI.vals).length>0;closeAll();setTimeout(()=>{openCheckin(null,keep);if(keep)ckCompare()},$('#sheets .ov')?240:0)}, ckone:el=>{const id=el.dataset.id;closeAll();setTimeout(()=>openCheckin(id),240)},
   cksnooze:()=>{CK().snooze=today10();save('settings');render()}, ckcompare:ckCompare,
   ckaddtx:el=>{const a=accById(el.dataset.id),d=+el.dataset.diff;if(!a)return;openTx(null);Object.assign(F,{type:d<0?'expense':'income',amountStr:String(Math.abs(d)),accountId:a.id,categoryId:null,sub:'',note:'',ciReturn:true});drawTx()},
@@ -1667,6 +1708,7 @@ const onField=e=>{const el=e.target;
   else if(el.dataset.imp&&IMP){IMP.map[el.dataset.imp]=el.value}
   else if(el.dataset.sym&&e.type==='change'){SY().map[el.dataset.sym][el.dataset.id]=el.value;save('settings')}
   else if(el.hasAttribute&&el.hasAttribute('data-syauto')&&e.type==='change'){SY().auto=el.checked;save('settings')}
+  else if(el.dataset.drv&&e.type==='change'){const D=DRV();if(D){D.on=el.checked;save('settings');toast(el.checked?'Daily Drive backups on':'Daily Drive backups off')}}
   else if(el.dataset.sp&&SP){const r=SP.rows[+el.dataset.i];if(!r)return;if(el.dataset.sp==='name'){r.name=el.value;return}
     const v=el.value.replace(/[^0-9.]/g,'');r.amt=v;if(e.type==='change')drawSplit()}
   else if(el.dataset.ck){CI.vals[el.dataset.ck]=el.value}
@@ -1700,8 +1742,8 @@ document.addEventListener('input',onField);document.addEventListener('change',on
   if(!c||!c.length)save('categories');if(fixColours())save('categories','settings');render();
   if(!S.settings.onboarded&&!S.txns.length&&!(isIOS&&!standalone()))setTimeout(openWelcome,350);
   if('serviceWorker'in navigator&&location.protocol.startsWith('http'))navigator.serviceWorker.register('sw.js',{updateViaCache:'none'}).then(r=>{r.update().catch(()=>{});document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible')r.update().catch(()=>{})})}).catch(()=>{});
-  setTimeout(()=>Snap.daily(),1200);setTimeout(()=>{if(S.settings.sync&&S.settings.sync.layout){syncDefaults();syncAuto();budgetAuto()}},2500);
-  document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible'){Snap.daily();syncAuto();budgetAuto();if(!$('#sheets .ov'))render()}});
+  setTimeout(()=>Snap.daily(),1200);setTimeout(()=>{if(S.settings.sync&&S.settings.sync.layout){syncDefaults();syncAuto();budgetAuto();setTimeout(driveAuto,4000)}},2500);
+  document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible'){Snap.daily();syncAuto();budgetAuto();driveAuto();if(!$('#sheets .ov'))render()}});
 })();
 </script>
 </body>
