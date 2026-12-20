@@ -166,7 +166,7 @@ input[type=datetime-local].in{min-height:48px}
 <div id="toast" role="status"></div>
 <script>
 'use strict';
-const APP_VERSION='31';
+const APP_VERSION='32';
 /* ---------- helpers ---------- */
 const $=(s,r=document)=>r.querySelector(s), $$=(s,r=document)=>[...r.querySelectorAll(s)];
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -364,8 +364,8 @@ function vAcc(){const bal=balances(),L=accList(),act=L.filter(a=>!a.archived),ar
    <button class="lrow" data-act="backup"><span class="ic sm" style="background:#E9F4EA">💾</span><span>Back up now<small>${S.settings.lastBackup?'Last backup '+relDays(S.settings.lastBackup):'Never backed up'}</small></span><i>›</i></button>
    <button class="lrow" data-act="import"><span class="ic sm" style="background:#E8EEF6">📥</span><span>Import from Money Manager</span><i>›</i></button>
    <button class="lrow" data-act="cats"><span class="ic sm" style="background:#FDECEA">🏷️</span><span>Categories</span><i>›</i></button></div>`}
-function render(){$('#view').innerHTML=({home:vHome,tx:vTx,stats:vStats,acc:vAcc,wish:vWish,budget:vBudget,recur:vRecur,fav:vFav,tags:vTags,tag:vTag,owe:vOwe,year:vYear})[UI.tab]();
-  $$('.tab').forEach(b=>b.classList.toggle('on',b.dataset.tab===(['wish','budget','recur','fav','tags','tag','owe'].includes(UI.tab)?'home':UI.tab==='year'?'stats':UI.tab)));
+function render(){$('#view').innerHTML=({home:vHome,tx:vTx,stats:vStats,acc:vAcc,wish:vWish,budget:vBudget,recur:vRecur,fav:vFav,tags:vTags,tag:vTag,owe:vOwe,year:vYear,clean:vClean})[UI.tab]();
+  $$('.tab').forEach(b=>b.classList.toggle('on',b.dataset.tab===(['wish','budget','recur','fav','tags','tag','owe','clean'].includes(UI.tab)?'home':UI.tab==='year'?'stats':UI.tab)));
   const wt=$('.tab[data-tab=home]'),n=wishDue()+recDue()+(ckDue()?1:0)+cardDueSoon().length;let d=$('.tdot',wt);if(n){if(!d){d=document.createElement('span');d.className='tdot';wt.appendChild(d)}d.textContent=n}else if(d)d.remove()}
 
 /* ---------- sheets ---------- */
@@ -624,7 +624,7 @@ async function syncChangeGo(){const sy=SY(),f=$$('.chform').pop(),url=$('#ch-url
   try{const j=await callSheet({action:'layout'});sy.layout=j.layout;syncDefaults();delete sy.lastSync;delete sy.lastError;delete sy.budgets;await save('settings');fetchBudgets(true);closeAll();setTimeout(openSync,250);toast('Now sending to the new sheet')}
   catch(e){sy.url=old;err.textContent=e.message+' Your old link is still in use.'}}
 /* ---------- automatic in-app backups ---------- */
-const SNAP_LBL={daily:'Daily',manual:'Saved by you','before import':'Before import','before restore':'Before restore','before undo':'Before undoing import','before erase':'Before erasing'};
+const SNAP_LBL={daily:'Daily',manual:'Saved by you','before import':'Before import','before restore':'Before restore','before undo':'Before undoing import','before erase':'Before erasing','before cleanup':'Before clean-up'};
 const weekKey=day=>{const d=new Date(day+'T00:00');d.setDate(d.getDate()-((d.getDay()+6)%7));return localISO(d).slice(0,10)};
 let lastSnapAt=null;
 const Snap={
@@ -657,6 +657,54 @@ async function restoreSnap(id){const x=(await Snap.list()).find(y=>y.id===id);if
 function sizeAmt(){for(const el of $$('.amtwrap input')){const n=Math.max(el.value.length,(el.placeholder||'').length,1);el.style.width=(n*0.62+0.3)+'em'}}
 {const _d=drawTx;drawTx=function(){_d();sizeAmt()}}
 {const _r=drawRecurForm;drawRecurForm=function(){_r();sizeAmt()}}
+/* ---------- clean up my data ---------- */
+const EMO=/[\p{Extended_Pictographic}\u{1F1E6}-\u{1F1FF}\uFE0F\u200D\u20E3]/gu;
+const plainName=n=>String(n||'').replace(EMO,'').replace(/\s+/g,' ').trim();
+const nameKey=n=>plainName(n).toLowerCase().replace(/[^\p{L}\p{N}]+/gu,'').replace(/s$/,'');
+const CL=()=>{if(!S.settings.cleanOk)S.settings.cleanOk={};return S.settings.cleanOk};
+const catDisp=c=>/\p{Extended_Pictographic}/u.test(c.name)?c.name:`${c.emoji} ${c.name}`;
+const catUses=id=>S.txns.filter(t=>t.categoryId===id).length;
+const catRefd=id=>S.recur.some(r=>r.categoryId===id)||S.fav.some(f=>f.categoryId===id)||S.wish.some(w=>w.categoryId===id)||(()=>{const m=S.settings.sync&&S.settings.sync.map;return!!m&&(m.cat[id]||m.inc&&m.inc[id]||(m.sub||[]).some(r=>r.cat===id))})();
+function cleanFind(){const ok=CL();
+  // 1) possible duplicate transactions: same type, amount, category, account(s) and day
+  const g=new Map();for(const t of S.txns){const k=[t.type,t.amount,t.categoryId||'',t.accountId,t.toAccountId||'',t.date.slice(0,10)].join('|');if(!g.has(k))g.set(k,[]);g.get(k).push(t)}
+  const dups=[...g.entries()].filter(([k,L])=>L.length>1&&!ok['dup:'+k]).map(([k,L])=>({k,L:[...L].sort((a,b)=>(a.created||0)-(b.created||0))})).sort((a,b)=>a.L[0].date<b.L[0].date?1:-1);
+  // 2) categories that look like the same thing
+  const same=[];for(const type of['expense','income']){const C=S.categories.filter(c=>c.type===type),by=new Map();for(const c of C){const k=nameKey(c.name);if(!k)continue;if(!by.has(k))by.set(k,[]);by.get(k).push(c)}
+    for(const L of by.values())if(L.length>1){const s=[...L].sort((a,b)=>catUses(b.id)-catUses(a.id));const key='same:'+s.map(c=>c.id).sort().join(',');if(!ok[key])same.push({key,L:s})}}
+  // 3) names with emoji typed into them (the icon is shown separately already)
+  const names=S.categories.filter(c=>/\p{Extended_Pictographic}/u.test(c.name)&&plainName(c.name)&&!ok['name:'+c.id]).map(c=>{const em=(c.name.match(/\p{Extended_Pictographic}\uFE0F?(\u200D\p{Extended_Pictographic}\uFE0F?)*/gu)||[]);
+    const icon=em.length?em[em.length-1]:c.emoji;const nm=plainName(c.name);return{c,nm,icon,clash:S.categories.some(o=>o.id!==c.id&&o.type===c.type&&o.name.toLowerCase()===nm.toLowerCase())}});
+  // 4) categories nothing uses
+  const unused=S.categories.filter(c=>!catUses(c.id)&&!catRefd(c.id)&&!ok['unused:'+c.id]&&!(c.created&&Date.now()-c.created<14*864e5));
+  // 5) transactions missing a category or an account
+  const noCat=S.txns.filter(t=>t.type!=='transfer'&&!catById(t.categoryId)),noAcc=S.txns.filter(t=>!accById(t.accountId)||(t.type==='transfer'&&!accById(t.toAccountId)));
+  return{dups,same,names,unused,noCat,noAcc,n:dups.length+same.length+names.length+unused.length+(noCat.length?1:0)+(noAcc.length?1:0)}}
+let cleanSnapTaken=false;async function cleanSnap(){if(!cleanSnapTaken){cleanSnapTaken=true;await Snap.take('before cleanup')}}
+function mergeCat(fromId,toId){const a=catById(fromId),b=catById(toId);if(!a||!b||a===b)return 0;let n=0;
+  for(const t of S.txns)if(t.categoryId===fromId){t.categoryId=toId;n++}
+  b.subs=[...new Set([...(b.subs||[]),...(a.subs||[])])];
+  for(const L of[S.recur,S.fav,S.wish])for(const x of L)if(x.categoryId===fromId)x.categoryId=toId;
+  const m=S.settings.sync&&S.settings.sync.map;if(m){for(const k of['cat','inc'])if(m[k]&&m[k][fromId]){if(!m[k][toId])m[k][toId]=m[k][fromId];delete m[k][fromId]}for(const r of m.sub||[])if(r.cat===fromId)r.cat=toId}
+  if(UI.fCat===fromId)UI.fCat=toId;S.categories=S.categories.filter(c=>c.id!==fromId);return n}
+function vClean(){const R=cleanFind(),acc=accList().filter(a=>!a.archived);
+  const txLine=t=>{const c=catById(t.categoryId),a=accById(t.accountId);return`<button class="lrow" data-act="txedit" data-id="${t.id}"><span class="ic sm" style="background:${c?c.color+'55':'#EEE'}">${c?c.emoji:'❔'}</span><span>${esc(t.note||c?.name||LBL[t.type])}<small>${dayLabel(t.date.slice(0,10))}, ${time12(t.date)} · ${esc(a?a.name:'No account')}</small></span><b class="amt ${t.type}">${money(t.amount)}</b></button>`};
+  const sec=(title,count,body,hint='')=>count?`<div class="dh"><span>${title} (${count})</span><span></span></div>${hint?`<p class="hint" style="margin:2px 2px 8px">${hint}</p>`:''}${body}`:'';
+  return`<button class="link" data-act="tab" data-tab="home" style="padding:4px 0;margin-top:2px">‹ Home</button><div class="top"><div><h1 style="margin-top:0">Clean up</h1><div class="sub">Tidy loose ends in your data</div></div></div>
+  ${!R.n?'<div class="card insight"><span class="e">✨</span><div><b>Everything looks tidy</b><div class="sub">No duplicates, mismatched categories or missing details found.</div></div></div>'
+   :`<p class="hint" style="margin:4px 2px 0">Found ${R.n} thing${R.n===1?'':'s'} to look at. A copy of your data is saved on the phone (Automatic backups) before the first change, so any of this can be undone.</p>`}
+  ${sec('Possibly logged twice',R.dups.length,R.dups.slice(0,25).map(d=>`<div class="card list" style="margin-bottom:10px">${d.L.map(txLine).join('')}<div class="row2" style="margin-top:8px"><button class="btn danger sm" style="margin-top:0" data-act="cldupdel" data-k="${esc(d.k)}">Delete ${d.L.length>2?'the extra '+(d.L.length-1):'the second one'}</button><button class="btn ghost sm" style="margin-top:0" data-act="clok" data-k="${esc('dup:'+d.k)}">Not a duplicate</button></div></div>`).join(''),'Same amount, category, account and day. Tap one to check it.')}
+  ${sec('Categories that look the same',R.same.length,R.same.map(g=>`<div class="card"><div class="sub" style="margin-bottom:8px">${g.L.map(c=>`<b style="color:var(--ink)">${esc(catDisp(c))}</b> (${catUses(c.id)})`).join(' and ')}</div>
+     ${g.L.map(c=>`<button class="btn ghost sm" style="margin-top:6px" data-act="clmerge" data-keep="${c.id}" data-from="${g.L.filter(o=>o!==c).map(o=>o.id).join(',')}">Keep ${esc(catDisp(c))}, merge the other${g.L.length>2?'s':''} into it</button>`).join('')}
+     <button class="link" style="display:block;margin:8px auto 0" data-act="clok" data-k="${esc(g.key)}">They’re different, leave them</button></div>`).join(''),'Merging moves every transaction, subcategory, recurring entry, favourite and sheet link into the one you keep.')}
+  ${sec('Names with an emoji typed in',R.names.length,`<div class="card list">${R.names.map(x=>`<div class="lrow"><span class="ic sm" style="background:${x.c.color}55">${x.c.emoji}</span><span>${esc(x.c.name)}<small>${x.clash?`Can’t rename: “${esc(x.nm)}” already exists, so merge them instead`:`Rename to ${esc(x.icon)} ${esc(x.nm)}`}</small></span>${x.clash?'':`<button class="chip" data-act="clname" data-id="${x.c.id}" data-icon="${esc(x.icon)}" data-nm="${esc(x.nm)}">Rename</button>`}</div>`).join('')}</div>
+     ${R.names.filter(x=>!x.clash).length>1?`<button class="btn ghost" data-act="clnameall">Rename all ${R.names.filter(x=>!x.clash).length}</button>`:''}`,'The icon already shows next to the name, so an emoji in the name shows twice. Your sheet links use IDs, so renaming is safe.')}
+  ${sec('Categories you don’t use',R.unused.length,`<div class="card list">${R.unused.map(c=>`<div class="lrow"><span class="ic sm" style="background:${c.color}55">${c.emoji}</span><span>${esc(c.name)}<small>${c.type==='expense'?'Expense':'Income'} · no transactions${c.hidden?' · hidden':''}</small></span><button class="chip" data-act="cldelcat" data-id="${c.id}">Delete</button></div>`).join('')}</div>
+     ${R.unused.length>1?`<button class="btn ghost" data-act="cldelcatall">Delete all ${R.unused.length}</button>`:''}`,'Not used by any transaction, recurring entry, favourite, wishlist item or sheet link.')}
+  ${sec('Transactions without a category',R.noCat.length,`<div class="card list">${R.noCat.slice(0,20).map(txLine).join('')}</div>${['expense','income'].filter(ty=>R.noCat.some(t=>t.type===ty)).map(ty=>`<div class="row-e" style="margin-top:8px"><select class="in" id="cl-cat-${ty}">${S.categories.filter(c=>c.type===ty&&!c.hidden).map(c=>`<option value="${c.id}">${c.emoji} ${esc(c.name)}</option>`).join('')}</select><button class="btn sm" style="width:auto;margin:0;padding:11px 14px" data-act="clsetcat" data-ty="${ty}">Move ${R.noCat.filter(t=>t.type===ty).length} ${ty==='expense'?'expenses':'income'}</button></div>`).join('')}`)}
+  ${sec('Transactions without an account',R.noAcc.length,`<div class="card list">${R.noAcc.slice(0,20).map(txLine).join('')}</div>${acc.length?`<div class="row-e" style="margin-top:8px"><select class="in" id="cl-acc">${acc.map(a=>`<option value="${a.id}">${a.emoji} ${esc(a.name)}</option>`).join('')}</select><button class="btn sm" style="width:auto;margin:0;padding:11px 14px" data-act="clsetacc">Move them</button></div>`:''}`,'Their account was deleted. Pick where they belong.')}
+  ${Object.keys(CL()).length?`<button class="link" style="display:block;margin:18px auto 0" data-act="clreset">Show the ones I said to leave (${Object.keys(CL()).length})</button>`:''}`}
+
 /* ---------- smart nudges: only when something looks unusual ---------- */
 const NG=()=>{if(!S.settings.nudgeOff)S.settings.nudgeOff={};return S.settings.nudgeOff};
 const spentIn=(L,cid,from,to)=>round2(L.reduce((s,t)=>s+(t.type==='expense'&&t.categoryId===cid&&t.date.slice(0,10)>=from&&t.date.slice(0,10)<=to?t.amount:0),0));
@@ -873,7 +921,7 @@ function doCSV(){if(!S.txns.length)return toast('No transactions to export');
   shareOrDownload(new Blob(['\ufeff'+rows.map(r=>r.map(q).join(',')).join('\n')],{type:'text/csv'}),`Pocketbook transactions ${localISO(new Date()).slice(0,10)}.csv`)}
 function openSettings(){const st=S.settings,li=st.lastImport;
   openSheet(head('Settings')+`<label class="f" style="margin-top:0">Your name</label><input class="in" data-set="name" value="${esc(st.name||'')}" placeholder="Shown in the greeting" autocomplete="off">
-  <div class="sec">Organise</div><div class="card list"><button class="lrow" data-act="cats"><span class="ic sm" style="background:#FDECEA">🏷️</span><span>Categories and subcategories</span><i>›</i></button><button class="lrow" data-act="wishset"><span class="ic sm" style="background:#FFF0D6">⏳</span><span>Wishlist waiting rules</span><i>›</i></button><button class="lrow" data-act="rcpage"><span class="ic sm" style="background:#E8EEF6">🔁</span><span>Recurring transactions</span><i>›</i></button><button class="lrow" data-act="favpage"><span class="ic sm" style="background:#FFF0D6">⭐</span><span>Quick-add favourites</span><i>›</i></button><button class="lrow" data-act="tagspage"><span class="ic sm" style="background:#FFF0D6">🏷️</span><span>Tags for trips and events</span><i>›</i></button><button class="lrow" data-act="owepage" data-v="in"><span class="ic sm" style="background:#E9F4EA">🤝</span><span>Money owed<small>Who owes me, and what I owe</small></span><i>›</i></button><button class="lrow" data-act="ckset"><span class="ic sm" style="background:#E9F4EA">🧾</span><span>Balance check-ins<small>${(st.checkin&&st.checkin.freq==="off")?"Off":(st.checkin&&st.checkin.freq==="monthly")?"Monthly":"Weekly"}</small></span><i>›</i></button></div>
+  <div class="sec">Organise</div><div class="card list"><button class="lrow" data-act="cats"><span class="ic sm" style="background:#FDECEA">🏷️</span><span>Categories and subcategories</span><i>›</i></button><button class="lrow" data-act="wishset"><span class="ic sm" style="background:#FFF0D6">⏳</span><span>Wishlist waiting rules</span><i>›</i></button><button class="lrow" data-act="rcpage"><span class="ic sm" style="background:#E8EEF6">🔁</span><span>Recurring transactions</span><i>›</i></button><button class="lrow" data-act="favpage"><span class="ic sm" style="background:#FFF0D6">⭐</span><span>Quick-add favourites</span><i>›</i></button><button class="lrow" data-act="tagspage"><span class="ic sm" style="background:#FFF0D6">🏷️</span><span>Tags for trips and events</span><i>›</i></button><button class="lrow" data-act="owepage" data-v="in"><span class="ic sm" style="background:#E9F4EA">🤝</span><span>Money owed<small>Who owes me, and what I owe</small></span><i>›</i></button><button class="lrow" data-act="cleanpage"><span class="ic sm" style="background:#E8EEF6">🧹</span><span>Clean up my data<small>${(n=>n?n+" thing"+(n===1?"":"s")+" to look at":"Everything looks tidy")(cleanFind().n)}</small></span><i>›</i></button><button class="lrow" data-act="ckset"><span class="ic sm" style="background:#E9F4EA">🧾</span><span>Balance check-ins<small>${(st.checkin&&st.checkin.freq==="off")?"Off":(st.checkin&&st.checkin.freq==="monthly")?"Monthly":"Weekly"}</small></span><i>›</i></button></div>
   <div class="sec">Backup and restore</div><div class="card list">
    <button class="lrow" data-act="backup"><span class="ic sm" style="background:#E9F4EA">💾</span><span>Back up now<small>${st.lastBackup?'Last backup '+relDays(st.lastBackup):'Never backed up'}</small></span><i>›</i></button>
    <button class="lrow" data-act="drive"><span class="ic sm" style="background:#E8EEF6">☁️</span><span>Google Drive backups<small>${esc(driveStatus())}</small></span><i>›</i></button>
@@ -1824,6 +1872,21 @@ const A={
     if(!confirm(`Tag ${L.length} transaction${L.length===1?'':'s'} from ${dayLabel(from)} to ${dayLabel(to)} with “${g.name}”?`))return;for(const t of L)t.tags=[...(t.tags||[]),g.id];save('txns');render();toast(`Tagged ${L.length}`)},
   cardpay:el=>payCard(el.dataset.id), cardstmt:el=>{const id=el.dataset.id;closeAll();setTimeout(()=>openCardStmt(id),$('#sheets .ov')?240:0)}, cardstmtsave:()=>saveCardStmt(false), cardstmtclear:()=>saveCardStmt(true),
   safeopen:openSafe,
+  cleanpage:()=>{closeAll();UI.tab='clean';render();scrollTo(0,0)},
+  clok:el=>{CL()[el.dataset.k]=1;save('settings');render()}, clreset:()=>{S.settings.cleanOk={};save('settings');render()},
+  cldupdel:async el=>{const d=cleanFind().dups.find(x=>x.k===el.dataset.k);if(!d)return;const extra=d.L.slice(1);
+    if(!confirm(`Delete ${extra.length===1?'the second':'the extra '+extra.length} ${money(d.L[0].amount)} entr${extra.length===1?'y':'ies'} from ${dayLabel(d.L[0].date.slice(0,10))}? The first one stays.`))return;
+    await cleanSnap();const ids=new Set(extra.map(t=>t.id));S.txns=S.txns.filter(t=>!ids.has(t.id));save('txns');render();toast('Deleted')},
+  clmerge:async el=>{const keep=catById(el.dataset.keep),from=el.dataset.from.split(',').map(catById).filter(Boolean);if(!keep||!from.length)return;const n=from.reduce((s,c)=>s+catUses(c.id),0);
+    if(!confirm(`Merge ${from.map(c=>c.name).join(', ')} into ${keep.name}?\n\n${n} transaction${n===1?'':'s'} move over, along with subcategories, recurring entries, favourites and sheet links.`))return;
+    await cleanSnap();let m=0;for(const c of from)m+=mergeCat(c.id,keep.id);save('txns','categories','recur','fav','wish','settings');render();toast(`Merged · ${m} transaction${m===1?'':'s'} moved`)},
+  clname:async el=>{const c=catById(el.dataset.id);if(!c)return;await cleanSnap();c.name=el.dataset.nm;c.emoji=el.dataset.icon||c.emoji;save('categories');render();toast('Renamed')},
+  clnameall:async()=>{const L=cleanFind().names.filter(x=>!x.clash);await cleanSnap();for(const x of L){x.c.name=x.nm;x.c.emoji=x.icon||x.c.emoji}save('categories');render();toast(`Renamed ${L.length}`)},
+  cldelcat:async el=>{const c=catById(el.dataset.id);if(!c||!confirm(`Delete the ${c.name} category? Nothing uses it.`))return;await cleanSnap();S.categories=S.categories.filter(x=>x!==c);save('categories');render();toast('Deleted')},
+  cldelcatall:async()=>{const L=cleanFind().unused;if(!confirm(`Delete these ${L.length} unused categories?\n\n${L.map(c=>c.emoji+' '+c.name).join(', ')}`))return;await cleanSnap();const ids=new Set(L.map(c=>c.id));S.categories=S.categories.filter(c=>!ids.has(c.id));save('categories');render();toast(`Deleted ${L.length}`)},
+  clsetcat:async el=>{const ty=el.dataset.ty,id=$('#cl-cat-'+ty).value;if(!catById(id))return;const L=cleanFind().noCat.filter(t=>t.type===ty);await cleanSnap();for(const t of L){t.categoryId=id;t.sub=''}save('txns');render();toast(`Moved ${L.length}`)},
+  clsetacc:async()=>{const id=$('#cl-acc').value;if(!accById(id))return;const L=cleanFind().noAcc;await cleanSnap();let n=0;
+    for(const t of L){if(!accById(t.accountId)&&t.toAccountId!==id){t.accountId=id;n++}else if(t.type==='transfer'&&!accById(t.toAccountId)&&t.accountId!==id){t.toAccountId=id;n++}}save('txns');render();toast(`Moved ${n}`)},
   ngoff:el=>{NG()[el.dataset.k]=Date.now();save('settings');render()},
   ngrecamt:el=>{const r=recById(el.dataset.id),v=+el.dataset.v;if(!r||!(v>0))return;r.amount=round2(v);save('recur');render();toast(`${r.note||'Recurring entry'} updated to ${money(v)}`)},
   tabcat:el=>{UI.fCat=el.dataset.id;UI.fSub='*';UI.fAcc='';UI.fTag='';UI.q='';UI.searching=false;UI.txType='expense';UI.txMonth=curMonth();UI.tab='tx';render();scrollTo(0,0)},
