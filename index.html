@@ -166,7 +166,7 @@ input[type=datetime-local].in{min-height:48px}
 <div id="toast" role="status"></div>
 <script>
 'use strict';
-const APP_VERSION='28';
+const APP_VERSION='29';
 /* ---------- helpers ---------- */
 const $=(s,r=document)=>r.querySelector(s), $$=(s,r=document)=>[...r.querySelectorAll(s)];
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -266,7 +266,7 @@ function txRow(t,ctx){const a=accById(t.accountId);let icon,bg,name,sub,sign,cls
   if(t.type==='transfer'){const to=accById(t.toAccountId);icon='🔁';bg='#E8EEF6';name=t.note||'Transfer';sub=`${a?a.name:'?'} → ${to?to.name:'?'}`;
     sign=ctx?(ctx===t.toAccountId?'+':'-'):'';if(ctx)cls=ctx===t.toAccountId?'income':'expense'}
   else{const c=catById(t.categoryId);icon=c?c.emoji:'❔';bg=c?c.color+'55':'#EEE';name=c?c.name:'Uncategorised';
-    sub=[t.note,t.sub,t.owedBy?'for '+t.owedBy:'',t.fromPerson?'from '+t.fromPerson:'',...(t.tags||[]).map(id=>{const g=tagById(id);return g?(g.emoji||'🏷️')+' '+g.name:''})].filter(Boolean).join(' · ')||(a?a.name:'');sign=t.type==='expense'?'-':'+'}
+    sub=[t.fx?fmtCur(t.fx.amt,t.fx.cur):'',t.note,t.sub,t.owedBy?'for '+t.owedBy:'',t.fromPerson?'from '+t.fromPerson:'',...(t.tags||[]).map(id=>{const g=tagById(id);return g?(g.emoji||'🏷️')+' '+g.name:''})].filter(Boolean).join(' · ')||(a?a.name:'');sign=t.type==='expense'?'-':'+'}
   return`<button class="tx" data-act="txedit" data-id="${t.id}"><span class="ic" style="background:${bg}">${icon}</span><span class="m"><div class="t1">${esc(name)}</div><div class="t2">${esc(sub)}</div></span><span class="r"><div class="amt ${cls}">${sign}${esc(money(t.amount))}</div><div class="t2">${time12(t.date)}</div></span></button>`}
 function grouped(L,ctx){if(!L.length)return'';let out='',i=0;
   while(i<L.length){const d=L[i].date.slice(0,10);const g=[];while(i<L.length&&L[i].date.slice(0,10)===d)g.push(L[i++]);
@@ -298,7 +298,7 @@ function vHome(){const mk=curMonth(),L=monthTx(mk),T=totals(L),cmp=compareMonth(
   ${S.txns.length?`<div class="list">${S.txns.slice(0,5).map(t=>txRow(t)).join('')}</div>`:'<div class="empty">Nothing here yet.</div>'}</div>
   ${wishHomeCard()}`}
 function searchText(t){const c=catById(t.categoryId),a=accById(t.accountId),b=accById(t.toAccountId);
-  return[t.owedBy,t.fromPerson,...(t.tags||[]).map(id=>tagById(id)?.name||''),t.note,t.desc,t.sub,c&&c.name,a&&a.name,b&&b.name,t.amount.toFixed(2),LBL[t.type]].join(' ').toLowerCase()}
+  return[t.fx?t.fx.cur:'',t.owedBy,t.fromPerson,...(t.tags||[]).map(id=>tagById(id)?.name||''),t.note,t.desc,t.sub,c&&c.name,a&&a.name,b&&b.name,t.amount.toFixed(2),LBL[t.type]].join(' ').toLowerCase()}
 function txFiltered(){let L=S.txns;const q=UI.q.trim().toLowerCase();
   if(!q&&!UI.fTag)L=L.filter(t=>t.date.startsWith(UI.txMonth));if(UI.fTag)L=L.filter(t=>t.tags&&t.tags.includes(UI.fTag));if(UI.txType!=='all')L=L.filter(t=>t.type===UI.txType);
   if(UI.fAcc)L=L.filter(t=>t.accountId===UI.fAcc||t.toAccountId===UI.fAcc);if(UI.fCat)L=L.filter(t=>t.categoryId===UI.fCat);if(UI.fCat&&UI.fSub!=null&&UI.fSub!=='*')L=L.filter(t=>(t.sub||'')===UI.fSub);
@@ -389,7 +389,9 @@ function openTx(t){const act=accList().filter(a=>!a.archived);
   const last=accById(S.settings.lastAccount);
   F=t?{...t,amountStr:String(t.amount)}:{id:null,type:'expense',amountStr:'',categoryId:null,sub:'',accountId:last&&!last.archived?last.id:act[0].id,toAccountId:'',date:localISO(new Date()),note:'',desc:''};
   F.tags=t?[...(t.tags||[])]:autoTags(today10());
+  if(t&&t.fx){F.amountStr=String(t.fx.amt);F.fxCur=t.fx.cur;F.fxRate=t.amount/t.fx.amt;F.fxSrc='saved rate';F.fxManual=true;F.fxLast='sgd';F.fxSgdStr=String(t.amount)}
   openSheet(head(t?'Edit transaction':'Add transaction')+'<div class="body"></div>','txsheet');drawTx();
+  if(!t){const g=tagFx();if(g)fxSet(g.cur)}
   if(!t){const a=$('#f-amt');a&&a.focus()}}
 function noteIndex(){const m=new Map();for(const t of S.txns){if(t.type!==F.type||!t.note)continue;const k=t.note.trim().toLowerCase();if(!k)continue;
     let e=m.get(k);if(!e){e={text:t.note.trim(),n:0,cat:t.categoryId,sub:t.sub||''};m.set(k,e)}e.n++}return[...m.values()]}
@@ -405,7 +407,8 @@ function drawTx(){const b=$('.txsheet .body');if(!b)return;const cats=S.categori
   const accs=accList().filter(a=>!a.archived||a.id===F.accountId||a.id===F.toAccountId);
   const opts=(sel,ph)=>(ph?`<option value="">${ph}</option>`:'')+accs.map(a=>`<option value="${a.id}" ${a.id===sel?'selected':''}>${a.emoji} ${esc(a.name)}</option>`).join('');
   b.innerHTML=`${favChips()}<div class="seg">${['expense','income','transfer'].map(k=>`<button class="${F.type===k?'on '+k:''}" data-act="ftype" data-v="${k}">${LBL[k]}</button>`).join('')}</div>
-  <div class="amtwrap ${F.type}"><span>$</span><input id="f-amt" data-in="amountStr" inputmode="decimal" placeholder="0.00" value="${esc(F.amountStr)}" autocomplete="off" aria-label="Amount"></div>
+  <div class="amtwrap ${F.type}"><span>${F.fxCur&&F.type!=='transfer'?esc(curSym(F.fxCur)):'$'}</span><input id="f-amt" data-in="amountStr" inputmode="decimal" placeholder="${F.fxCur&&F.type!=='transfer'&&!curDigits(F.fxCur)?'0':'0.00'}" value="${esc(F.amountStr)}" autocomplete="off" aria-label="Amount"></div>
+  ${F.type!=='transfer'?`<div style="text-align:center;margin:-6px 0 8px"><button class="chip ${F.fxCur?'on':''}" data-act="fxcur" style="padding:5px 12px;font-size:13px">💱 ${F.fxCur||'SGD'} ▾</button></div>${fxLine()}`:''}
   ${F.type==='transfer'?`<label class="f">From</label><select class="in" data-in="accountId">${opts(F.accountId)}</select><label class="f">To</label><select class="in" data-in="toAccountId">${opts(F.toAccountId,'Choose an account')}</select>`
   :`<label class="f">Category</label><div class="cats">${cats.map(x=>`<button class="cat ${x.id===F.categoryId?'on':''}" data-act="fcat" data-id="${x.id}"><span class="e" style="background:${x.color}55">${x.emoji}</span>${esc(x.name).replace(/\//g,'/<wbr>')}</button>`).join('')}</div>
    ${c?`<label class="f">Subcategory <span class="opt">(optional)</span></label><div class="chips">${c.subs.map(s=>`<button class="chip ${F.sub===s?'on':''}" data-act="fsub" data-v="${esc(s)}">${esc(s)}</button>`).join('')}<button class="chip add" data-act="fsubadd">＋ New</button></div>`:''}
@@ -421,8 +424,9 @@ function drawTx(){const b=$('.txsheet .body');if(!b)return;const cats=S.categori
   ${F.id?`<button class="btn ghost" data-act="txfav" style="margin-top:10px">⭐ Save as favourite</button>`:''}
   ${F.id?`<button class="btn danger" data-act="fdel">Delete transaction</button>`:''}`}
 function saveTx(){const err=m=>{$('#f-err').textContent=m};
-  const amt=round2(parseFloat(String(F.amountStr).replace(/[^0-9.]/g,'')));
-  if(!(amt>0))return err('Enter an amount above $0.');
+  const useFx=!!F.fxCur&&F.type!=='transfer';if(useFx&&!(fxSgd()>0))return err(fxAmt()>0?'Add the rate or the SGD amount.':'Enter the amount.');
+  const amt=useFx?(fxSgd()||0):round2(parseFloat(String(F.amountStr).replace(/[^0-9.]/g,'')));
+  if(!(amt>0))return err('Enter an amount above 0.');
   if(!accById(F.accountId))return err('Choose an account.');
   if(F.type==='transfer'){if(!accById(F.toAccountId))return err('Choose the account you’re moving money to.');if(F.toAccountId===F.accountId)return err('Pick two different accounts.')}
   else if(!catById(F.categoryId))return err('Choose a category.');
@@ -432,6 +436,7 @@ function saveTx(){const err=m=>{$('#f-err').textContent=m};
   if(F.favId&&!F.id){const fv=favById(F.favId);if(fv)favUsed(fv)}
   let rmsg='';if(F.recurId){const r=recById(F.recurId);t.recur=F.recurId;if(r){recHandled(r,F.recurDate);rmsg='Added'}}
   if(F.type==='transfer')t.toAccountId=F.toAccountId;else{t.categoryId=F.categoryId;t.sub=F.sub||''}
+  if(useFx){const n=parseFloat(String(F.amountStr).replace(/[^0-9.]/g,''));t.fx={cur:F.fxCur,amt:+n.toFixed(curDigits(F.fxCur)),rate:t.amount/n,fee:F.fxLast==='sgd'?0:(t.type==='expense'?accFee(F.accountId):0)}}
   if(t.type==='expense'&&(F.owedBy||'').trim()){t.owedBy=F.owedBy.trim();if(F.owedOff)t.owedOff=F.owedOff}
   if(t.type==='income'&&(F.fromPerson||'').trim())t.fromPerson=F.fromPerson.trim();
   let omsg='';if(F.iouId){const o=S.iou.find(x=>x.id===F.iouId);if(o){o.paid=true;o.paidAt=Date.now();o.txId=t.id;omsg=`Paid back ${o.person} ✓`}}
@@ -453,6 +458,8 @@ function openAccEdit(id){const a=id?accById(id):{name:'',emoji:'🏦',type:'bank
   <div class="row-e"><input class="in emoji" id="a-emoji" value="${esc(a.emoji)}" aria-label="Icon"><input class="in" id="a-name" value="${esc(a.name)}" placeholder="DBS Multiplier" aria-label="Account name"></div>
   <label class="f">Type</label><select class="in" id="a-type">${Object.entries(ACC_TYPES).map(([k,v])=>`<option value="${k}" ${k===a.type?'selected':''}>${v.emoji} ${v.label}</option>`).join('')}</select>
   <label class="f">${id?'Current balance':'Starting balance'}</label><input class="in" id="a-bal" inputmode="decimal" value="${id?bal.toFixed(2):''}" placeholder="0.00">
+  <label class="f">Overseas fee % <span class="opt">(optional)</span></label><input class="in" id="a-fxfee" inputmode="decimal" value="${a.fxFee?esc(String(a.fxFee)):''}" placeholder="e.g. 3.25">
+  <p class="hint">Added to foreign-currency spending on this account, as most cards charge 2.5–3.25% on overseas spending.</p>
   <p class="hint">For a credit card, enter what you owe as a negative number, e.g. -250.${id?' Changing this adjusts the starting balance, not your transactions.':''}</p>
   <div id="a-cardf" ${a.type==='card'?'':'hidden'}><div class="sec" style="margin-left:2px">Card cycle</div>
    <div class="tier"><div><label class="f">Statement date</label><select class="in" id="a-stmt"><option value="">Not set</option>${Array.from({length:31},(_,i)=>`<option value="${i+1}" ${+a.stmtDay===i+1?'selected':''}>${i+1}${i+1>28?' / month end':''}</option>`).join('')}</select></div>
@@ -469,6 +476,7 @@ function saveAcc(){const f=$$('.accform').pop(),id=f.dataset.id,name=$('#a-name'
   const type=$('#a-type',f).value,emoji=$('#a-emoji',f).value.trim()||ACC_TYPES[type].emoji;
   let target;if(id){const a=accById(id),cur=balances()[id]||0;a.name=name;a.type=type;a.emoji=emoji;a.opening=round2((a.opening||0)+(entered-cur));a.archived=$('#a-arch',f).checked;target=a}
   else{target={id:uid(),name,emoji,type,opening:entered,archived:false};S.accounts.push(target)}
+  {const fe=parseFloat(($('#a-fxfee',f)?.value||'').replace(/[^0-9.]/g,''));target.fxFee=fe>0&&fe<20?round2(fe):0}
   if(type==='card'){const n=v=>v===''?0:+v;target.stmtDay=n($('#a-stmt',f).value);target.dueDay=n($('#a-due',f).value);const l=parseFloat(($('#a-limit',f).value||'').replace(/[^0-9.]/g,''));target.limit=l>0?round2(l):0;target.payFrom=$('#a-payfrom',f).value||''}
   S.settings.onboarded=true;save('accounts','settings');closeAll();render();toast('Account saved')}
 
@@ -645,6 +653,55 @@ async function restoreSnap(id){const x=(await Snap.list()).find(y=>y.id===id);if
   await Snap.take('before restore');const d=x.data;
   S={accounts:d.accounts,categories:d.categories,txns:d.txns,settings:{...(d.settings||{}),onboarded:true},wish:Array.isArray(d.wish)?d.wish:S.wish,recur:Array.isArray(d.recur)?d.recur:S.recur,fav:Array.isArray(d.fav)?d.fav:S.fav,tags:Array.isArray(d.tags)?d.tags:S.tags,iou:Array.isArray(d.iou)?d.iou:S.iou};sortTx();fixColours();await save();closeAll();render();toast('Restored from '+when)}
 
+/* ---------- foreign currency (totals stay in SGD) ---------- */
+const HOME_CUR='SGD';
+const CURS=[['JPY','Japanese yen'],['KRW','Korean won'],['THB','Thai baht'],['MYR','Malaysian ringgit'],['IDR','Indonesian rupiah'],['VND','Vietnamese dong'],['PHP','Philippine peso'],['TWD','Taiwan dollar'],['HKD','Hong Kong dollar'],['CNY','Chinese yuan'],['MOP','Macau pataca'],['USD','US dollar'],['EUR','Euro'],['GBP','British pound'],['AUD','Australian dollar'],['NZD','New Zealand dollar'],['CHF','Swiss franc'],['CAD','Canadian dollar'],['INR','Indian rupee'],['AED','UAE dirham'],['TRY','Turkish lira'],['KHR','Cambodian riel'],['LKR','Sri Lankan rupee']];
+const curName=c=>(CURS.find(x=>x[0]===c)||[c,c])[1];
+const curDigits=c=>{try{return new Intl.NumberFormat('en',{style:'currency',currency:c}).resolvedOptions().maximumFractionDigits}catch(e){return 2}};
+const fmtCur=(n,c)=>{try{return new Intl.NumberFormat('en-SG',{style:'currency',currency:c,currencyDisplay:'narrowSymbol'}).format(n)}catch(e){return c+' '+n}};
+const curSym=c=>fmtCur(0,c).replace(/[\d.,\s]/g,'')||c;
+const FX=()=>{if(!S.settings.fx)S.settings.fx={rates:{},recent:[]};return S.settings.fx};
+/* rates are "how many SGD for 1 unit"; fetched once a day when online, remembered for offline */
+async function fxFetch(cur){const fx=FX(),today=today10(),have=fx.rates[cur];if(have&&have.day===today)return have;if(!navigator.onLine)return have||null;
+  const tries=[async()=>{const r=await fetch('https://open.er-api.com/v6/latest/SGD');const j=await r.json();if(j.result!=='success'||!j.rates[cur])throw 0;return 1/j.rates[cur]},
+    async()=>{const r=await fetch(`https://api.frankfurter.app/latest?from=${cur}&to=SGD`);const j=await r.json();if(!j.rates||!j.rates.SGD)throw 0;return j.rates.SGD}];
+  for(const t of tries){try{const v=await t();if(v>0){fx.rates[cur]={v,day:today,at:Date.now()};save('settings');return fx.rates[cur]}}catch(e){}}return have||null}
+/* the rate a new transaction should use: a trip tag's fixed rate, else today's market rate */
+function tagFx(){const g=(F.tags||[]).map(tagById).find(g=>g&&g.cur);return g||null}
+async function fxSet(cur,keepRate){F.fxCur=cur===HOME_CUR?'':cur;if(!keepRate){F.fxLast='rate';F.fxSgdStr=''}if(!F.fxCur){F.fxRate=null;F.fxSrc='';drawTx();return}
+  const fx=FX();fx.recent=[cur,...(fx.recent||[]).filter(x=>x!==cur)].slice(0,6);save('settings');
+  const g=tagFx();if(g&&g.cur===cur&&+g.rate>0&&!keepRate){F.fxRate=1/ +g.rate;F.fxSrc=`${g.name} rate`;drawTx();return}
+  if(!keepRate||!F.fxRate){const r=FX().rates[cur];F.fxRate=r?r.v:null;F.fxSrc=r?(r.day===today10()?'today’s rate':`rate from ${shortDate(r.day)}`):'';drawTx();
+    const f=await fxFetch(cur);if(F&&F.fxCur===cur&&f&&!F.fxManual){F.fxRate=f.v;F.fxSrc=f.day===today10()?'today’s rate':`rate from ${shortDate(f.day)}`;drawTx()}}
+  else drawTx()}
+const accFee=id=>{const a=accById(id);return a&&+a.fxFee>0?+a.fxFee:0};
+const fxAmt=()=>parseFloat(String(F.amountStr).replace(/[^0-9.]/g,''));
+/* SGD: typed by you (already includes any fee), or worked out from the rate plus the card fee */
+function fxSgd(){if(F.fxLast==='sgd'){const v=parseFloat(String(F.fxSgdStr||'').replace(/[^0-9.]/g,''));return v>0?round2(v):null}
+  const n=fxAmt();if(!(n>0)||!(F.fxRate>0))return null;return round2(n*F.fxRate*(1+(F.type==='expense'?accFee(F.accountId):0)/100))}
+const fxRateTxt=()=>{if(!(F.fxRate>0))return'';const inv=1/F.fxRate;return String(+inv.toFixed(4))};
+function fxNote(){const fee=F.type==='expense'?accFee(F.accountId):0;
+  if(F.fxLast==='sgd')return'Rate worked out from your SGD amount'+(fee?' (card fee included)':'');
+  return[F.fxSrc?F.fxSrc[0].toUpperCase()+F.fxSrc.slice(1):(F.fxRate>0?'':'No rate yet'),fee?`+${fee}% card fee added`:''].filter(Boolean).join(' · ')}
+function fxLine(){if(!F.fxCur)return'';const sg=fxSgd();
+  return`<div class="card" style="margin:0 0 6px;padding:12px 14px"><div class="sub" style="font-size:12.5px;font-weight:650;margin-bottom:6px">Breakdown</div>
+   <div style="display:flex;align-items:center;gap:8px;justify-content:space-between"><span class="sub">Rate</span><span style="display:flex;align-items:center;gap:6px;font-size:14px">S$1 =<input class="in" id="fx-rate" data-fx="rate" inputmode="decimal" value="${esc(fxRateTxt())}" placeholder="rate" style="width:118px;padding:8px 10px;text-align:right">${esc(F.fxCur)}</span></div>
+   <div style="display:flex;align-items:center;gap:8px;justify-content:space-between;margin-top:8px"><span class="sub">In SGD</span><span style="display:flex;align-items:center;gap:6px;font-size:14px">$<input class="in" id="fx-sgd" data-fx="sgd" inputmode="decimal" value="${sg!=null?sg.toFixed(2):''}" placeholder="0.00" style="width:118px;padding:8px 10px;text-align:right;font-weight:650">SGD</span></div>
+   <div class="hint" style="margin-top:8px;display:flex;justify-content:space-between;gap:8px"><span id="fx-note">${esc(fxNote())}</span><button class="link" data-act="fxratelive" style="padding:0;font-size:13px;white-space:nowrap">Market rate</button></div></div>`}
+/* keep the two boxes in step without redrawing, so typing isn't interrupted */
+function fxSync(from){const n=fxAmt(),r=$('#fx-rate'),g=$('#fx-sgd'),note=$('#fx-note');if(!r||!g)return;
+  if(F.fxLast==='sgd'){const v=parseFloat(String(F.fxSgdStr||'').replace(/[^0-9.]/g,''));if(n>0&&v>0){F.fxRate=v/n;if(from!=='rate')r.value=fxRateTxt()}}
+  else{const sg=fxSgd();if(from!=='sgd')g.value=sg!=null?sg.toFixed(2):''}
+  if(note)note.textContent=fxNote()}
+function refreshFxLine(){fxSync('amt')}
+function openFxPick(){const rec=(FX().recent||[]).filter(c=>c!==HOME_CUR);const L=[HOME_CUR,...rec,...CURS.map(x=>x[0]).filter(c=>!rec.includes(c))];
+  openSheet(head('Currency')+`<p class="hint" style="margin:0 2px 6px">Type the amount in the currency you paid. Pocketbook saves it in SGD using the rate, and keeps the original amount too.</p>
+  <div class="card list">${L.map(c=>`<button class="lrow" data-act="fxpick" data-v="${c}"><span class="ic sm" style="background:#FFF0D6;font-size:15px">${esc(curSym(c))}</span><span>${c}<small>${esc(c===HOME_CUR?'Singapore dollar (your currency)':curName(c))}${rec.includes(c)?' · recent':''}</small></span>${(F.fxCur||HOME_CUR)===c?'<b>✓</b>':''}</button>`).join('')}</div>`,'fxsheet')}
+function openFxRate(){const c=F.fxCur;if(!c)return;const inv=F.fxRate>0?1/F.fxRate:'';
+  openSheet(head(`${c} rate`)+`<div class="fxrform"><label class="f" style="margin-top:0">How many ${c} for S$1?</label><input class="in" id="fxr" inputmode="decimal" value="${inv?(+inv.toFixed(4)):''}" placeholder="e.g. 112.5">
+   <p class="hint">Use the rate on your receipt or from the money changer. Fetched rates are a mid-market guide, and banks usually add a little.</p>
+   <button class="btn" data-act="fxratesave">Use this rate</button><button class="btn ghost" data-act="fxratelive" style="margin-top:10px">Use today’s market rate</button></div>`,'fxrsheet');setTimeout(()=>$('#fxr')?.select(),300)}
+
 /* ---------- Google Drive backups (sent through your sheet's Pocketbook script) ---------- */
 const DRV=()=>{const sy=S.settings.sync;if(!sy)return null;if(!sy.drive)sy.drive={on:true};return sy.drive};
 const driveReady=()=>!!(S.settings.sync&&S.settings.sync.layout);
@@ -654,7 +711,7 @@ async function driveBackup(silent){const D=DRV();if(!driveReady()||!D)return fal
     S.settings.lastBackup=D.last;await save('settings');if(!silent){toast('Saved to Google Drive');render();refreshDrive()}return true}
   catch(e){D.error=/unknown action/i.test(e.message)?'old-script':e.message;await save('settings');if(!silent){alert(D.error==='old-script'?'Your sheet’s Pocketbook script needs updating before it can save to Drive.':'Couldn’t save to Drive: '+e.message);refreshDrive()}return false}}
 function driveAuto(){const D=DRV();if(!driveReady()||!D||D.on===false||!navigator.onLine||!S.txns.length)return;
-  if(D.last&&localISO(new Date(D.last)).slice(0,10)===today10())return;if(D.error&&D.tried&&Date.now()-D.tried<6*36e5)return;driveBackup(true)}
+  if(D.last&&localISO(new Date(D.last)).slice(0,10)===today10())return;if(D.error&&D.tried&&Date.now()-D.tried<(D.error==='old-script'?10*6e4:6*36e5))return;driveBackup(true)}
 function driveStatus(){const D=DRV();if(!driveReady())return'Connect Google Sheets sync first';if(D.error==='old-script')return'Update your sheet’s script to turn on';
   if(D.on===false)return'Off';if(D.last)return`Last saved ${relDays(D.last)}, ${time12(localISO(new Date(D.last)))}`;return D.error?'Couldn’t save last time':'Saves once a day'}
 let driveList=null;
@@ -995,7 +1052,7 @@ function vTags(){const t=today10();const rows=S.tags.map(g=>({g,st:tagStats(g.id
   ${arch.length?`<div class="dh"><span>Archived</span><span></span></div><div class="card list">${arch.map(row).join('')}</div>`:''}`}
 function vTag(){const g=tagById(UI.tagId);if(!g){UI.tab='tags';return vTags()}const st=tagStats(g.id),cats=byCategory(st.L),parts=catSlices(cats,6),b=+g.budget||0,t=today10();
   return`<button class="link" data-act="tab" data-tab="tags" style="padding:4px 0;margin-top:2px">‹ Tags</button><div class="top"><div><h1 style="margin-top:0">${esc(tagName(g))}</h1><div class="sub">${st.from?span(st.from,st.to):'No transactions yet'}${tagActiveOn(g,t)?' · auto-tagging now':''}</div></div><button class="iconbtn" data-act="tagedit" data-id="${g.id}" aria-label="Edit tag">✏️</button></div>
-  <div class="card"><div class="sub">Spent</div><div class="big">${money(st.T.e)}</div>${b?`${bBar(st.T.e/b,.8)}<div class="sub" style="margin-top:5px">${st.T.e>b?`<span class="neg">${money(st.T.e-b)} over</span>`:`${money(b-st.T.e)} left`} of ${money(b)} budget</div>`:''}
+  <div class="card"><div class="sub">Spent</div><div class="big">${money(st.T.e)}</div>${g.cur?(()=>{const fl=st.L.filter(t=>t.type==='expense'&&t.fx&&t.fx.cur===g.cur);return fl.length?`<div class="sub">${fmtCur(fl.reduce((s,t)=>s+t.fx.amt,0),g.cur)} paid in ${g.cur} (${fl.length} transaction${fl.length===1?'':'s'})</div>`:''})():''}${b?`${bBar(st.T.e/b,.8)}<div class="sub" style="margin-top:5px">${st.T.e>b?`<span class="neg">${money(st.T.e-b)} over</span>`:`${money(b-st.T.e)} left`} of ${money(b)} budget</div>`:''}
    <div class="sumrow" style="margin-top:12px;border-top:1px solid var(--line);padding-top:12px"><div><div class="l">Per day</div><div class="v">${st.days?money(st.T.e/st.days):'–'}</div></div><div><div class="l">Days</div><div class="v">${st.days||'–'}</div></div><div><div class="l">${st.T.i?'Money in':'Transactions'}</div><div class="v ${st.T.i?'pos':''}">${st.T.i?money(st.T.i):st.L.length}</div></div></div></div>
   ${cats.length?`<div class="card"><div class="card-h"><h3>By category</h3></div><div class="ov-wrap">${donut(parts,st.T.e,'Spent',128)}${legend(parts,st.T.e)}</div></div>`:''}
   ${st.L.length?`<div class="row2"><button class="btn ghost sm" data-act="tagfilter" data-id="${g.id}">Open in Transactions</button><button class="btn ghost sm" style="margin-top:0" data-act="tagedit" data-id="${g.id}">Edit tag</button></div>${grouped(st.L)}`:'<div class="empty">Nothing tagged yet. Tag transactions when you add them, or set dates so it happens automatically.</div>'}`}
@@ -1007,6 +1064,9 @@ function openTagEdit(id,fromTx){const g=id?tagById(id):{name:'',emoji:'✈️',f
   <div class="tier"><div><label class="f">From</label><input class="in" type="date" id="g-from" value="${esc(g.from||'')}"></div><div><label class="f">To</label><input class="in" type="date" id="g-to" value="${esc(g.to||'')}"></div></div>
   <p class="hint">Every transaction you add on these dates gets this tag, so you can’t forget. Leave blank to tag by hand only.</p>
   ${id&&g.from?`<button class="btn ghost sm" data-act="tagbackfill">Also tag what I already added between these dates</button>`:''}
+  <div class="tier"><div><label class="f">Trip currency <span class="opt">(optional)</span></label><select class="in" id="g-cur"><option value="">SGD</option>${CURS.map(([c,n])=>`<option value="${c}" ${g.cur===c?'selected':''}>${c} · ${esc(n)}</option>`).join('')}</select></div>
+   <div><label class="f">Fixed rate <span class="opt">(optional)</span></label><input class="in" id="g-rate" inputmode="decimal" value="${g.rate?esc(String(g.rate)):''}" placeholder="per S$1"></div></div>
+  <p class="hint">New transactions with this tag start in the trip currency. A fixed rate (how many per S$1, e.g. what the money changer gave you) is used instead of the day’s market rate.</p>
   <label class="f">Budget <span class="opt">(optional)</span></label><div class="row-e"><span class="in" style="width:auto;flex:none;color:var(--muted)">$</span><input class="in" id="g-budget" inputmode="decimal" value="${g.budget?esc(String(g.budget)):''}" placeholder="e.g. 3000"></div>
   ${id?`<label class="tog"><input type="checkbox" id="g-arch" ${g.archived?'checked':''}> Archive (hide from the tag list when adding)</label>`:''}
   <div class="err" id="g-err"></div><button class="btn" data-act="tagsave">${id?'Save changes':'Create tag'}</button>
@@ -1015,7 +1075,7 @@ function saveTag(){const f=$$('.tagform').pop(),err=m=>{$('#g-err',f).textConten
   if(S.tags.some(g=>g.id!==TG.id&&g.name.toLowerCase()===name.toLowerCase()))return err('You already have a tag with that name.');
   const from=$('#g-from',f).value,to=$('#g-to',f).value;if(to&&!from)return err('Add a start date too, or clear the end date.');if(from&&to&&to<from)return err('The end date is before the start date.');
   const bud=parseFloat(($('#g-budget',f).value||'').replace(/[^0-9.]/g,''));
-  const data={name,emoji:$('#g-emoji',f).value.trim()||'🏷️',from,to,budget:bud>0?round2(bud):0,archived:!!$('#g-arch',f)?.checked};
+  const data={name,emoji:$('#g-emoji',f).value.trim()||'🏷️',from,to,cur:$('#g-cur',f).value,rate:(v=>v>0?v:0)(parseFloat(($('#g-rate',f).value||'').replace(/[^0-9.]/g,''))),budget:bud>0?round2(bud):0,archived:!!$('#g-arch',f)?.checked};
   let g;if(TG.id){g=tagById(TG.id);Object.assign(g,data)}else{g={id:uid(),created:Date.now(),...data};S.tags.push(g)}
   save('tags');const back=TG.fromTx;closeSheet();
   if(back&&F){F.tags=[...new Set([...(F.tags||[]),g.id])];drawTx()}else{render()}
@@ -1638,7 +1698,7 @@ const A={
   ioudone:el=>{const o=S.iou.find(x=>x.id===el.dataset.id);if(!o||!confirm(`Mark ${money(o.amount)} to ${o.person} as paid? Nothing is added to your transactions, so do this if you’ve already logged the payment.`))return;o.paid=true;o.paidAt=Date.now();save('iou');render();toast('Marked as paid')},
   iouundo:el=>{const o=S.iou.find(x=>x.id===el.dataset.id);if(!o)return;o.paid=false;delete o.paidAt;delete o.txId;save('iou');closeAll();render();toast('Back on the list')},
   ioupay:el=>{const o=S.iou.find(x=>x.id===el.dataset.id);if(!o)return;openTx(null);if(!F)return;Object.assign(F,{type:'expense',categoryId:null,sub:'',amountStr:String(o.amount),note:o.note?o.note:`Paid back ${o.person}`,iouId:o.id});drawTx();toast(`Pick the category it was really for, e.g. Food`)},
-  ftag:el=>{const id=el.dataset.id,on=new Set(F.tags||[]);on.has(id)?on.delete(id):on.add(id);F.tags=[...on];const st=$('.txsheet .panel').scrollTop;drawTx();$('.txsheet .panel').scrollTop=st},
+  ftag:el=>{const id=el.dataset.id,on=new Set(F.tags||[]);const adding=!on.has(id);adding?on.add(id):on.delete(id);F.tags=[...on];const tg=tagById(id);if(adding&&tg&&tg.cur&&!F.id&&!F.fxCur&&F.type!=='transfer'){fxSet(tg.cur);return}const st=$('.txsheet .panel').scrollTop;drawTx();$('.txsheet .panel').scrollTop=st},
   ftagnew:()=>openTagEdit(null,true), tagnew:()=>openTagEdit(null), tagedit:el=>openTagEdit(el.dataset.id), tagsave:saveTag,
   tagspage:()=>{closeAll();UI.tab='tags';render();scrollTo(0,0)}, tagopen:el=>{closeAll();UI.tagId=el.dataset.id;UI.tab='tag';render();scrollTo(0,0)},
   tagfilter:el=>{UI.fTag=el.dataset.id;UI.fAcc='';UI.fCat='';UI.fSub='*';UI.q='';UI.searching=false;UI.txType='all';UI.tab='tx';render();scrollTo(0,0)},
@@ -1648,6 +1708,9 @@ const A={
     const L=S.txns.filter(t=>{const d=t.date.slice(0,10);return d>=from&&d<=to&&!(t.tags||[]).includes(g.id)});if(!L.length){toast('Everything in those dates is already tagged');return}
     if(!confirm(`Tag ${L.length} transaction${L.length===1?'':'s'} from ${dayLabel(from)} to ${dayLabel(to)} with “${g.name}”?`))return;for(const t of L)t.tags=[...(t.tags||[]),g.id];save('txns');render();toast(`Tagged ${L.length}`)},
   cardpay:el=>payCard(el.dataset.id), cardstmt:el=>{const id=el.dataset.id;closeAll();setTimeout(()=>openCardStmt(id),$('#sheets .ov')?240:0)}, cardstmtsave:()=>saveCardStmt(false), cardstmtclear:()=>saveCardStmt(true),
+  fxcur:openFxPick, fxpick:el=>{const v=el.dataset.v;closeSheet();F.fxManual=false;if((F.fxCur||HOME_CUR)!==v)F.amountStr='';fxSet(v)},
+  fxrate:openFxRate, fxratesave:()=>{const v=parseFloat(($$('#fxr').pop().value||'').replace(/[^0-9.]/g,''));if(!(v>0)){toast('Type how many per S$1');return}F.fxRate=1/v;F.fxSrc='your rate';F.fxManual=true;closeSheet();drawTx()},
+  fxratelive:async()=>{if($('.fxrsheet'))closeSheet();F.fxManual=false;F.fxLast='rate';F.fxSgdStr='';const f=await fxFetch(F.fxCur);if(f){F.fxRate=f.v;F.fxSrc=f.day===today10()?'today’s rate':`rate from ${shortDate(f.day)}`;drawTx()}else toast('Couldn’t get a rate offline. Type one instead.')},
   drive:()=>{closeAll();setTimeout(openDrive,240)}, drvnow:async()=>{toast('Saving to Drive…');await driveBackup(false)},
   drvlist:async()=>{driveList='loading';refreshDrive();try{const j=await callSheet({action:'backups'});driveList=j.backups||[]}catch(e){driveList=null;const D=DRV();if(/unknown action/i.test(e.message)){D.error='old-script';save('settings')}else alert('Couldn’t list Drive backups: '+e.message)}refreshDrive()},
   drvrestore:async el=>{const when=`${dayLabel(localISO(new Date(+el.dataset.at)).slice(0,10))}, ${time12(localISO(new Date(+el.dataset.at)))}`;
@@ -1703,11 +1766,14 @@ const A={
 };
 document.addEventListener('click',e=>{const el=e.target.closest('[data-act]');if(!el||el.disabled)return;const f=A[el.dataset.act];if(f){e.preventDefault();f(el,e)}});
 const onField=e=>{const el=e.target;
-  if(el.dataset.in&&F){F[el.dataset.in]=el.value;if(el.dataset.in==='note'&&e.type==='input')drawNoteAC();if(el.dataset.in==='amountStr'){const v=el.value.replace(/[^0-9.]/g,'').replace(/(\..*)\./g,'$1').replace(/^(\d*\.\d{0,2}).*$/,'$1');if(v!==el.value)el.value=v;F.amountStr=v}}
+  if(el.dataset.in&&F){F[el.dataset.in]=el.value;if(el.dataset.in==='note'&&e.type==='input')drawNoteAC();if(el.dataset.in==='amountStr'){const v=el.value.replace(/[^0-9.]/g,'').replace(/(\..*)\./g,'$1').replace(/^(\d*\.\d{0,2}).*$/,'$1');if(v!==el.value)el.value=v;F.amountStr=v}if(F.fxCur)refreshFxLine()}
   else if(el.dataset.set){S.settings[el.dataset.set]=el.value.trim();clearTimeout(onField._t);onField._t=setTimeout(()=>{save('settings');render()},300)}
   else if(el.dataset.imp&&IMP){IMP.map[el.dataset.imp]=el.value}
   else if(el.dataset.sym&&e.type==='change'){SY().map[el.dataset.sym][el.dataset.id]=el.value;save('settings')}
   else if(el.hasAttribute&&el.hasAttribute('data-syauto')&&e.type==='change'){SY().auto=el.checked;save('settings')}
+  else if(el.dataset.fx&&F&&e.type==='input'){const v=el.value.replace(/[^0-9.]/g,'').replace(/(\..*)\./g,'$1');if(v!==el.value)el.value=v;
+    if(el.dataset.fx==='rate'){const x=parseFloat(v);F.fxLast='rate';F.fxSgdStr='';F.fxRate=x>0?1/x:null;F.fxSrc=x>0?'your rate':'';F.fxManual=true;fxSync('rate')}
+    else{F.fxLast='sgd';F.fxSgdStr=v;F.fxManual=true;fxSync('sgd')}}
   else if(el.dataset.drv&&e.type==='change'){const D=DRV();if(D){D.on=el.checked;save('settings');toast(el.checked?'Daily Drive backups on':'Daily Drive backups off')}}
   else if(el.dataset.sp&&SP){const r=SP.rows[+el.dataset.i];if(!r)return;if(el.dataset.sp==='name'){r.name=el.value;return}
     const v=el.value.replace(/[^0-9.]/g,'');r.amt=v;if(e.type==='change')drawSplit()}
