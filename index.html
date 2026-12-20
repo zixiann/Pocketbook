@@ -151,6 +151,11 @@ input[type=datetime-local].in{min-height:48px}
 .btn.ok{background:var(--inc-bg);color:var(--inc);margin-top:10px}
 .tier{display:grid;grid-template-columns:1fr 1fr;gap:10px;align-items:end}
 .tier label.f{margin-top:12px}
+.htabs{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin:14px 0 4px}
+.htab{position:relative;background:var(--card);border:1px solid var(--line);border-radius:var(--r);padding:10px 6px 9px;display:flex;flex-direction:column;align-items:center;gap:2px;color:var(--text);font:inherit;min-width:0}
+.htab .hic{font-size:20px;line-height:1.1}.htab b{font-size:14px;font-weight:700}.htab small{font-size:11.5px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:100%}
+.htab.on{background:var(--accent-bg);border-color:var(--accent);box-shadow:0 0 0 1px var(--accent) inset}.htab.on small{color:var(--accent-t)}
+.hdot{position:absolute;top:6px;right:8px;min-width:17px;height:17px;border-radius:9px;background:var(--exp);color:#fff;font-size:10.5px;font-weight:700;line-height:17px;padding:0 4px}
 </style>
 </head>
 <body>
@@ -166,7 +171,7 @@ input[type=datetime-local].in{min-height:48px}
 <div id="toast" role="status"></div>
 <script>
 'use strict';
-const APP_VERSION='32';
+const APP_VERSION='33';
 /* ---------- helpers ---------- */
 const $=(s,r=document)=>r.querySelector(s), $$=(s,r=document)=>[...r.querySelectorAll(s)];
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -284,19 +289,24 @@ function banners(){let h='';const st=S.settings;
   return h}
 function vHome(){const mk=curMonth(),L=monthTx(mk),T=totals(L),cmp=compareMonth(mk);
   const bal=balances(),act=S.accounts.filter(a=>!a.archived),net=round2(act.reduce((s,a)=>s+(bal[a.id]||0),0));
-  const cats=byCategory(L),parts=catSlices(cats);
+  const cats=byCategory(L),parts=catSlices(cats),ht=UI.homeTab||'overview';
   const arrow=cmp.pct==null?'':cmp.pct>0?` <span class="neg">▲ ${Math.round(cmp.pct)}%</span>`:` <span class="pos">▼ ${Math.round(-cmp.pct)}%</span>`;
+  const B=budgetMonth(mk),ready=S.wish.filter(w=>wishState(w)==='ready').length,waiting=S.wish.filter(w=>wishState(w)==='waiting').length;
+  const tab=(k,ic,l,sub,dot)=>`<button class="htab ${ht===k?'on':''}" data-act="hometab" data-v="${k}">${dot?`<span class="hdot">${dot}</span>`:''}<span class="hic">${ic}</span><b>${l}</b><small>${sub}</small></button>`;
+  const tabs=`<div class="htabs">${tab('overview','📊','Overview',`${money(T.e)} spent`)}${tab('budget','🎯','Budget',B&&B.bud>0?(B.left<0?`${money(-B.left)} over`:`${money(B.left)} left`):'Safe to spend')}${tab('wish','🛍️','Wishlist',ready?`${ready} to decide`:waiting?`${waiting} waiting`:'Add an item',ready||'')}</div>`;
+  let body='';
+  if(ht==='overview')body=`<div class="row2"><div class="stat exp"><div class="l">Expenses</div><div class="v">${money(T.e)}</div><div class="s">This month${arrow}</div></div>
+   <div class="stat inc"><div class="l">Income</div><div class="v">${money(T.i)}</div><div class="s">This month</div></div></div>
+   <div class="card"><div class="card-h"><h3>Spending overview</h3><span class="pill">${MON[+mk.slice(5)-1]} ${mk.slice(0,4)}</span></div>
+   ${cats.length?`<div class="ov-wrap">${donut(parts,T.e,'Total',128)}${legend(parts,T.e)}</div>`:'<div class="empty">No spending yet this month. Tap + to add one.</div>'}</div>
+   <div class="card"><div class="card-h"><h3>Recent transactions</h3><button class="link" data-act="tab" data-tab="tx">View all</button></div>
+   ${S.txns.length?`<div class="list">${S.txns.slice(0,5).map(t=>txRow(t)).join('')}</div>`:'<div class="empty">Nothing here yet.</div>'}</div>
+   <button class="card balcard" data-act="tab" data-tab="acc"><span><div class="sub">Total balance · ${act.length} account${act.length===1?'':'s'}</div><div class="v ${net<0?'neg':''}">${money(net)}</div></span><span class="link">›</span></button>`;
+  else if(ht==='budget'){const bc=budgetHomeCard();body=`${bc||`<div class="card"><div class="card-h"><h3>Budgets</h3></div><div class="sub" style="line-height:1.5">${S.settings.sync&&S.settings.sync.layout?'No budgets from your sheet yet.':'Connect Google Sheets sync (Settings) to bring in your budgets from the Budget Tracker.'}</div></div>`}${safeHomeCard()}`}
+  else body=wishHomeCard();
   return`<div class="top"><div><h1>${S.settings.name?`Hi, ${esc(S.settings.name)}!`:'Hi there!'} 👋</h1><div class="sub">Let’s manage your money</div></div><button class="iconbtn" data-act="settings" aria-label="Settings">⚙️</button></div>
   ${banners()}${closeHomeCard()}${yearHomeCard()}${cardHomeCard()}${recurHomeCard()}${checkinHomeCard()}${nudgeHomeCard()}${tagHomeCard()}${oweHomeCard()}
-  <div class="row2"><div class="stat exp"><div class="l">Expenses</div><div class="v">${money(T.e)}</div><div class="s">This month${arrow}</div></div>
-  <div class="stat inc"><div class="l">Income</div><div class="v">${money(T.i)}</div><div class="s">This month</div></div></div>
-  ${safeHomeCard()}${budgetHomeCard()}
-  <button class="card balcard" data-act="tab" data-tab="acc"><span><div class="sub">Total balance · ${act.length} account${act.length===1?'':'s'}</div><div class="v ${net<0?'neg':''}">${money(net)}</div></span><span class="link">›</span></button>
-  <div class="card"><div class="card-h"><h3>Spending overview</h3><span class="pill">${MON[+mk.slice(5)-1]} ${mk.slice(0,4)}</span></div>
-  ${cats.length?`<div class="ov-wrap">${donut(parts,T.e,'Total',128)}${legend(parts,T.e)}</div>`:'<div class="empty">No spending yet this month. Tap + to add one.</div>'}</div>
-  <div class="card"><div class="card-h"><h3>Recent transactions</h3><button class="link" data-act="tab" data-tab="tx">View all</button></div>
-  ${S.txns.length?`<div class="list">${S.txns.slice(0,5).map(t=>txRow(t)).join('')}</div>`:'<div class="empty">Nothing here yet.</div>'}</div>
-  ${wishHomeCard()}`}
+  ${tabs}${body}`}
 function searchText(t){const c=catById(t.categoryId),a=accById(t.accountId),b=accById(t.toAccountId);
   return[t.fx?t.fx.cur:'',t.owedBy,t.fromPerson,...(t.tags||[]).map(id=>tagById(id)?.name||''),t.note,t.desc,t.sub,c&&c.name,a&&a.name,b&&b.name,t.amount.toFixed(2),LBL[t.type]].join(' ').toLowerCase()}
 function txFiltered(){let L=S.txns;const q=UI.q.trim().toLowerCase();
@@ -694,7 +704,7 @@ function vClean(){const R=cleanFind(),acc=accList().filter(a=>!a.archived);
   ${!R.n?'<div class="card insight"><span class="e">✨</span><div><b>Everything looks tidy</b><div class="sub">No duplicates, mismatched categories or missing details found.</div></div></div>'
    :`<p class="hint" style="margin:4px 2px 0">Found ${R.n} thing${R.n===1?'':'s'} to look at. A copy of your data is saved on the phone (Automatic backups) before the first change, so any of this can be undone.</p>`}
   ${sec('Possibly logged twice',R.dups.length,R.dups.slice(0,25).map(d=>`<div class="card list" style="margin-bottom:10px">${d.L.map(txLine).join('')}<div class="row2" style="margin-top:8px"><button class="btn danger sm" style="margin-top:0" data-act="cldupdel" data-k="${esc(d.k)}">Delete ${d.L.length>2?'the extra '+(d.L.length-1):'the second one'}</button><button class="btn ghost sm" style="margin-top:0" data-act="clok" data-k="${esc('dup:'+d.k)}">Not a duplicate</button></div></div>`).join(''),'Same amount, category, account and day. Tap one to check it.')}
-  ${sec('Categories that look the same',R.same.length,R.same.map(g=>`<div class="card"><div class="sub" style="margin-bottom:8px">${g.L.map(c=>`<b style="color:var(--ink)">${esc(catDisp(c))}</b> (${catUses(c.id)})`).join(' and ')}</div>
+  ${sec('Categories that look the same',R.same.length,R.same.map(g=>`<div class="card"><div class="sub" style="margin-bottom:8px">${g.L.map(c=>`<b style="color:var(--text)">${esc(catDisp(c))}</b> (${catUses(c.id)})`).join(' and ')}</div>
      ${g.L.map(c=>`<button class="btn ghost sm" style="margin-top:6px" data-act="clmerge" data-keep="${c.id}" data-from="${g.L.filter(o=>o!==c).map(o=>o.id).join(',')}">Keep ${esc(catDisp(c))}, merge the other${g.L.length>2?'s':''} into it</button>`).join('')}
      <button class="link" style="display:block;margin:8px auto 0" data-act="clok" data-k="${esc(g.key)}">They’re different, leave them</button></div>`).join(''),'Merging moves every transaction, subcategory, recurring entry, favourite and sheet link into the one you keep.')}
   ${sec('Names with an emoji typed in',R.names.length,`<div class="card list">${R.names.map(x=>`<div class="lrow"><span class="ic sm" style="background:${x.c.color}55">${x.c.emoji}</span><span>${esc(x.c.name)}<small>${x.clash?`Can’t rename: “${esc(x.nm)}” already exists, so merge them instead`:`Rename to ${esc(x.icon)} ${esc(x.nm)}`}</small></span>${x.clash?'':`<button class="chip" data-act="clname" data-id="${x.c.id}" data-icon="${esc(x.icon)}" data-nm="${esc(x.nm)}">Rename</button>`}</div>`).join('')}</div>
@@ -794,7 +804,7 @@ function safeHomeCard(){if(!S.accounts.length)return'';const C=safeCalc();
   const ok=C.perDay>=C.usual,tight=C.safe<=0;
   return`<button class="card" data-act="safeopen"><div class="card-h"><h3>Safe to spend</h3><span class="pill">until ${shortDate(C.pd.date)}</span></div>
    <div style="display:flex;justify-content:space-between;align-items:baseline"><span style="font-size:24px;font-weight:700;color:${tight?'var(--exp)':'inherit'}">${tight?'−'+money(-C.safe):money(C.safe)}</span><span class="sub">${C.days} day${C.days===1?'':'s'} to payday</span></div>
-   <div class="sub" style="margin-top:4px">${tight?'Bills and card payments are more than what’s in your accounts.':`About <b style="color:var(--ink)">${money(C.perDay)}</b> a day${C.usual>0?` · you usually spend ${money(C.usual)}`:''}`}</div>
+   <div class="sub" style="margin-top:4px">${tight?'Bills and card payments are more than what’s in your accounts.':`About <b style="color:var(--text)">${money(C.perDay)}</b> a day${C.usual>0?` · you usually spend ${money(C.usual)}`:''}`}</div>
    ${!tight&&C.usual>0?`<div class="sub" style="font-size:12.5px;margin-top:4px;color:${ok?'var(--inc)':'#B9771F'};font-weight:650">${ok?'✓ On track':'⚠ Tighter than usual: spend a bit less each day'}</div>`:''}</button>`}
 function openSafe(){const C=safeCalc(),s=SF(),pd=paydayDay();
   const line=(l,v,cls='',sub='')=>`<div class="lg"><span class="n">${l}${sub?`<small style="display:block;color:var(--muted);font-size:12px">${sub}</small>`:''}</span><span class="${cls}" style="font-weight:650">${v}</span></div>`;
@@ -1572,7 +1582,7 @@ function budgetHomeCard(){const sy=S.settings.sync;if(!sy||!sy.layout)return'';c
    <div style="margin-top:6px">${order.map(r=>bRow(r,B.warn,curMonth())).join('')}</div></div>`}
 
 function vBudget(){const mk=UI.bdMonth,B=budgetMonth(mk),sy=S.settings.sync,b=BD();
-  const back=`<button class="link" data-act="tab" data-tab="home" style="padding:4px 0;margin-top:2px">‹ Home</button>`;
+  const back=`<button class="link" data-act="hometab" data-v="budget" style="padding:4px 0;margin-top:2px">‹ Home</button>`;
   if(!B)return`${back}<div class="top"><h1 style="margin-top:0">Budgets</h1></div><div class="card"><div class="sub" style="line-height:1.5">${sy&&sy.layout?'No budgets from your sheet yet.':'Connect Google Sheets sync (Settings → Google Sheets sync) to bring in your budgets.'}</div>
     ${sy&&sy.layout?'<button class="btn" data-act="bdrefresh">Get budgets from my sheet</button>':''}</div>`;
   const isCur=mk===curMonth(),dl=isCur?daysIn(mk)-new Date().getDate()+1:0;
@@ -1643,7 +1653,7 @@ function vWish(){const L=S.wish,by=s=>L.filter(w=>wishState(w)===s);
     · Up to ${money(t[0].max)}: ${t[0].days} day${t[0].days==1?'':'s'}<br>· Up to ${money(t[1].max)}: ${t[1].days} days<br>· More than that: ${t[2].days} days<br>
     When the wait is over, answer four questions to unlock Buy, or skip it. Skipped items add up as money not spent.</div></div>`;
   const hist=UI.wHist==='bought'?bought:UI.wHist==='skipped'?skipped:[];
-  return`<button class="link" data-act="tab" data-tab="home" style="padding:4px 0;margin-top:2px">‹ Home</button><div class="top"><div><h1 style="margin-top:0">Wishlist</h1><div class="sub">Sit on it before you buy it</div></div><button class="iconbtn" data-act="wishset" aria-label="Wishlist rules">⏳</button></div>
+  return`<button class="link" data-act="hometab" data-v="wish" style="padding:4px 0;margin-top:2px">‹ Home</button><div class="top"><div><h1 style="margin-top:0">Wishlist</h1><div class="sub">Sit on it before you buy it</div></div><button class="iconbtn" data-act="wishset" aria-label="Wishlist rules">⏳</button></div>
   <div class="row2"><div class="stat inc"><div class="l">Not spent</div><div class="v">${money(saved)}</div><div class="s">${skipped.length} item${skipped.length===1?'':'s'} skipped</div></div>
   <div class="stat" style="background:var(--accent-bg);color:var(--accent-t)"><div class="l">On the list</div><div class="v">${money(pending)}</div><div class="s">${ready.length+wait.length} item${ready.length+wait.length===1?'':'s'} waiting</div></div></div>
   <button class="btn" data-act="wadd">＋ Add to wishlist</button>
@@ -1871,7 +1881,7 @@ const A={
     const L=S.txns.filter(t=>{const d=t.date.slice(0,10);return d>=from&&d<=to&&!(t.tags||[]).includes(g.id)});if(!L.length){toast('Everything in those dates is already tagged');return}
     if(!confirm(`Tag ${L.length} transaction${L.length===1?'':'s'} from ${dayLabel(from)} to ${dayLabel(to)} with “${g.name}”?`))return;for(const t of L)t.tags=[...(t.tags||[]),g.id];save('txns');render();toast(`Tagged ${L.length}`)},
   cardpay:el=>payCard(el.dataset.id), cardstmt:el=>{const id=el.dataset.id;closeAll();setTimeout(()=>openCardStmt(id),$('#sheets .ov')?240:0)}, cardstmtsave:()=>saveCardStmt(false), cardstmtclear:()=>saveCardStmt(true),
-  safeopen:openSafe,
+  safeopen:openSafe, hometab:el=>{UI.homeTab=el.dataset.v;UI.tab='home';render()},
   cleanpage:()=>{closeAll();UI.tab='clean';render();scrollTo(0,0)},
   clok:el=>{CL()[el.dataset.k]=1;save('settings');render()}, clreset:()=>{S.settings.cleanOk={};save('settings');render()},
   cldupdel:async el=>{const d=cleanFind().dups.find(x=>x.k===el.dataset.k);if(!d)return;const extra=d.L.slice(1);
