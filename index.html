@@ -156,6 +156,16 @@ input[type=datetime-local].in{min-height:48px}
 .htab .hic{font-size:20px;line-height:1.1}.htab b{font-size:14px;font-weight:700}.htab small{font-size:11.5px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:100%}
 .htab.on{background:var(--accent-bg);border-color:var(--accent);box-shadow:0 0 0 1px var(--accent) inset}.htab.on small{color:var(--accent-t)}
 .hdot{position:absolute;top:6px;right:8px;min-width:17px;height:17px;border-radius:9px;background:var(--exp);color:#fff;font-size:10.5px;font-weight:700;line-height:17px;padding:0 4px}
+#lockscr{position:fixed;inset:0;z-index:9999;background:var(--bg);display:flex;align-items:center;justify-content:center;padding:env(safe-area-inset-top) 20px env(safe-area-inset-bottom)}
+.lk-in{display:flex;flex-direction:column;align-items:center;width:100%;max-width:320px}
+.lk-ic{width:64px;height:64px;border-radius:16px;margin-bottom:8px}.lk-in h2{margin:0 0 4px;font-size:22px}
+.lk-dots{display:flex;gap:14px;margin:22px 0 26px}.lk-dots i{width:14px;height:14px;border-radius:50%;border:2px solid var(--accent);display:block}.lk-dots i.on{background:var(--accent)}
+.lk-dots.shake{animation:lkshake .35s}@keyframes lkshake{20%,60%{transform:translateX(-8px)}40%,80%{transform:translateX(8px)}}
+.lk-pad{display:grid;grid-template-columns:repeat(3,76px);gap:16px 26px;justify-content:center}
+.lk-pad button{width:76px;height:76px;border-radius:50%;border:1px solid var(--line);background:var(--card);font:inherit;font-size:28px;font-weight:600;color:var(--text)}
+.lk-pad button:active{background:var(--accent-bg)}.lk-pad button:disabled{opacity:.35}.lk-pad .lk-fn{background:transparent;border-color:transparent;font-size:24px;display:flex;flex-direction:column;align-items:center;justify-content:center}.lk-pad .lk-fn small{font-size:10.5px;color:var(--muted)}
+body.locked #view,body.locked #sheets,body.locked nav{visibility:hidden}
+body.shielded::after{content:'';position:fixed;inset:0;z-index:9998;background:var(--bg) url(icons/icon-192.png) center/72px no-repeat}
 </style>
 </head>
 <body>
@@ -171,7 +181,7 @@ input[type=datetime-local].in{min-height:48px}
 <div id="toast" role="status"></div>
 <script>
 'use strict';
-const APP_VERSION='34';
+const APP_VERSION='35';
 /* ---------- helpers ---------- */
 const $=(s,r=document)=>r.querySelector(s), $$=(s,r=document)=>[...r.querySelectorAll(s)];
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -667,6 +677,81 @@ async function restoreSnap(id){const x=(await Snap.list()).find(y=>y.id===id);if
 function sizeAmt(){for(const el of $$('.amtwrap input')){const n=Math.max(el.value.length,(el.placeholder||'').length,1);el.style.width=(n*0.62+0.3)+'em'}}
 {const _d=drawTx;drawTx=function(){_d();sizeAmt()}}
 {const _r=drawRecurForm;drawRecurForm=function(){_r();sizeAmt()}}
+/* ---------- app lock: passcode, optional Face ID, privacy screen ---------- */
+let LOCK=null,lockHiddenAt=0,lockOpen=false;
+const b64=buf=>btoa(String.fromCharCode(...new Uint8Array(buf))).replace(/\+/g,'-').replace(/\//g,'_').replace(/=+$/,'');
+const unb64=s=>Uint8Array.from(atob(s.replace(/-/g,'+').replace(/_/g,'/')+'==='.slice((s.length+3)%4)),c=>c.charCodeAt(0));
+async function pinHash(pin,salt,iters){const k=await crypto.subtle.importKey('raw',new TextEncoder().encode(pin),'PBKDF2',false,['deriveBits']);
+  return b64(await crypto.subtle.deriveBits({name:'PBKDF2',hash:'SHA-256',salt:unb64(salt),iterations:iters},k,256))}
+async function lockLoad(){try{LOCK=(await Store.get('lock'))||null}catch(e){LOCK=null}return LOCK}
+const lockSave=()=>Store.set('lock',LOCK);
+const lockOn=()=>!!(LOCK&&LOCK.hash);
+async function faceIdAvailable(){try{return!!(window.PublicKeyCredential&&await PublicKeyCredential.isUserVerifyingPlatformAuthenticatorAvailable())}catch(e){return false}}
+async function faceIdSetup(){const ch=crypto.getRandomValues(new Uint8Array(32)),uidb=crypto.getRandomValues(new Uint8Array(16));
+  const c=await navigator.credentials.create({publicKey:{challenge:ch,rp:{name:'Pocketbook',id:location.hostname},user:{id:uidb,name:'Pocketbook',displayName:'Pocketbook app lock'},
+    pubKeyCredParams:[{type:'public-key',alg:-7},{type:'public-key',alg:-257}],authenticatorSelection:{authenticatorAttachment:'platform',userVerification:'required',residentKey:'preferred'},timeout:60000,attestation:'none'}});
+  if(!c)throw new Error('Face ID wasn’t set up');LOCK.cred=b64(c.rawId);await lockSave()}
+async function faceIdCheck(){if(!LOCK||!LOCK.cred)return false;try{const a=await navigator.credentials.get({publicKey:{challenge:crypto.getRandomValues(new Uint8Array(32)),rpId:location.hostname,
+  allowCredentials:[{type:'public-key',id:unb64(LOCK.cred),transports:['internal']}],userVerification:'required',timeout:60000}});return!!a&&b64(a.rawId)===LOCK.cred}catch(e){return false}}
+/* lock screen */
+let lockEntry='',lockResolve=null;
+function lockWait(){const s=LOCK.until&&LOCK.until>Date.now()?Math.ceil((LOCK.until-Date.now())/1000):0;return s}
+function drawLock(msg){let el=$('#lockscr');if(!el){el=document.createElement('div');el.id='lockscr';document.body.appendChild(el)}const n=LOCK.len||4,w=lockWait();
+  el.innerHTML=`<div class="lk-in"><img src="icons/icon-192.png" alt="" class="lk-ic" onerror="this.style.display='none'"><h2>Pocketbook</h2><div class="sub" id="lk-msg">${esc(msg||(w?`Too many tries. Wait ${w}s.`:'Enter your passcode'))}</div>
+   <div class="lk-dots">${Array.from({length:n},(_,i)=>`<i class="${i<lockEntry.length?'on':''}"></i>`).join('')}</div>
+   <div class="lk-pad">${[1,2,3,4,5,6,7,8,9].map(d=>`<button data-lk="${d}" ${w?'disabled':''}>${d}</button>`).join('')}
+    ${LOCK.cred?`<button data-lk="face" class="lk-fn" aria-label="Unlock with Face ID">🙂<small>Face ID</small></button>`:'<span></span>'}<button data-lk="0" ${w?'disabled':''}>0</button><button data-lk="del" class="lk-fn" aria-label="Delete">⌫</button></div>
+   <button class="link" data-lk="forgot" style="margin-top:18px">Forgot passcode?</button></div>`;
+  if(w)setTimeout(()=>{if(lockOpen)drawLock()},1000)}
+function showLock(){if(!lockOn())return Promise.resolve();lockOpen=true;lockEntry='';document.body.classList.add('locked');drawLock();
+  if(LOCK.cred&&!(LOCK.until>Date.now()))setTimeout(()=>tryFace(true),400);return new Promise(r=>lockResolve=r)}
+function unlockDone(){lockOpen=false;lockEntry='';const el=$('#lockscr');if(el)el.remove();document.body.classList.remove('locked','shielded');const r=lockResolve;lockResolve=null;if(r)r()}
+async function tryFace(auto){if(!lockOpen)return;if(await faceIdCheck()){LOCK.fails=0;LOCK.until=0;await lockSave();unlockDone()}else if(!auto){const m=$('#lk-msg');if(m)m.textContent='Face ID didn’t work. Use your passcode.'}}
+async function lockKey(k){if(!lockOpen)return;if(k==='face')return tryFace(false);if(k==='forgot')return lockForgot();if(lockWait())return;
+  if(k==='del'){lockEntry=lockEntry.slice(0,-1);return drawLock()}
+  if(lockEntry.length>=(LOCK.len||4))return;lockEntry+=k;drawLock();if(lockEntry.length<(LOCK.len||4))return;
+  const ok=(await pinHash(lockEntry,LOCK.salt,LOCK.iters))===LOCK.hash;
+  if(ok){LOCK.fails=0;LOCK.until=0;await lockSave();unlockDone();return}
+  LOCK.fails=(LOCK.fails||0)+1;if(LOCK.fails>=5)LOCK.until=Date.now()+Math.min(15*60e3,30e3*2**(LOCK.fails-5));await lockSave();
+  lockEntry='';const el=$('.lk-dots');if(el){el.classList.add('shake');setTimeout(()=>el.classList.remove('shake'),400)}
+  drawLock(LOCK.fails>=5?`Wrong passcode. Wait ${lockWait()}s.`:`Wrong passcode${LOCK.fails>=3?` · ${5-LOCK.fails} tr${5-LOCK.fails===1?'y':'ies'} before a wait`:''}`)}
+async function lockForgot(){const sy=S.settings.sync;
+  if(sy&&sy.key){const v=prompt('Forgot your passcode?\n\nType your Google Sheets sync key to unlock. You can find it at the top of the Pocketbook script in your Budget Tracker (Extensions → Apps Script): POCKETBOOK_KEY.');
+    if(v==null)return;if(v.trim()===sy.key){LOCK.fails=0;LOCK.until=0;await lockSave();unlockDone();setTimeout(()=>{toast('Unlocked. Set a new passcode.');openLockSet(true)},400);return}
+    alert('That key doesn’t match.');return}
+  if(!confirm('Without a sync key, the only way back in is to erase Pocketbook on this phone and restore your data from a backup (a backup file, or Google Drive after reconnecting your sheet).\n\nErase now?'))return;
+  if(!confirm('Erase everything in Pocketbook on this phone? This can’t be undone here, so you need a backup to get your data back.'))return;
+  for(const k of['accounts','categories','txns','settings','wish','recur','fav','tags','iou','lock'])await Store.set(k,undefined);location.reload()}
+document.addEventListener('click',e=>{const b=e.target.closest('[data-lk]');if(b&&!b.disabled){e.preventDefault();e.stopPropagation();lockKey(b.dataset.lk)}},true);
+/* privacy screen + lock again after time away */
+document.addEventListener('visibilitychange',()=>{if(!lockOn())return;
+  if(document.visibilityState==='hidden'){lockHiddenAt=Date.now();document.body.classList.add('shielded')}
+  else{if(!lockOpen&&Date.now()-lockHiddenAt>=(LOCK.after??60e3))showLock();else if(!lockOpen)document.body.classList.remove('shielded')}});
+/* settings */
+const LOCK_AFTER=[[0,'Immediately'],[60e3,'After 1 minute'],[5*60e3,'After 5 minutes'],[15*60e3,'After 15 minutes']];
+let LS=null;
+async function openLockSet(forceNew){const fa=await faceIdAvailable();
+  if(!lockOn()||forceNew){LS={step:'new',len:LOCK&&LOCK.len||4,a:'',reset:!!forceNew};openSheet(head(forceNew?'New passcode':'Turn on app lock')+'<div class="body"></div>','locksheet');drawLockSet();return}
+  openSheet(head('App lock')+`<div class="lockset"><div class="card" style="margin-top:0"><b>🔒 App lock is on</b><div class="sub" style="margin-top:4px;line-height:1.5">Pocketbook asks for your ${LOCK.len}-digit passcode${LOCK.cred?' or Face ID':''} when you open it.</div></div>
+   <label class="f">Lock again</label><select class="in" id="lk-after">${LOCK_AFTER.map(([v,l])=>`<option value="${v}" ${(LOCK.after??60e3)===v?'selected':''}>${l} away from the app</option>`).join('')}</select>
+   ${fa?`<label class="tog"><input type="checkbox" id="lk-face" ${LOCK.cred?'checked':''}> Unlock with Face ID</label><p class="hint">Uses a passkey saved for this app. Your passcode always works too.</p>`:'<p class="hint">Face ID isn’t available for this app on this phone, so the passcode is used.</p>'}
+   <button class="btn ghost" data-act="lockchange">Change passcode</button>
+   <button class="btn danger" data-act="lockoff">Turn off app lock</button>
+   <p class="hint">The lock isn’t part of your backups, so restoring a backup on another phone won’t lock you out. Forgot your passcode? You can unlock with your Google Sheets sync key.</p></div>`,'locksheet')}
+function drawLockSet(){const b=$('.locksheet .body');if(!b)return;const confirmStep=LS.step==='confirm';
+  b.innerHTML=`${LS.step==='new'&&!LS.reset?`<p class="hint" style="margin:0 2px 8px">Pocketbook will ask for this passcode when you open it. Pick one that’s different from your iPhone passcode.</p>
+    <div class="seg">${[4,6].map(n=>`<button class="${LS.len===n?'on':''}" data-act="lklen" data-v="${n}">${n} digits</button>`).join('')}</div>`:''}
+   <label class="f">${confirmStep?'Type it again':'New passcode'}</label><input class="in" id="lk-new" type="password" inputmode="numeric" pattern="[0-9]*" autocomplete="new-password" maxlength="${LS.len}" placeholder="${'•'.repeat(LS.len)}" style="font-size:24px;letter-spacing:10px;text-align:center">
+   <div class="err" id="lk-err"></div><button class="btn" data-act="lknext">${confirmStep?'Turn on':'Next'}</button>`;setTimeout(()=>$('#lk-new')?.focus(),250)}
+async function lockNext(){const v=($('#lk-new').value||'').replace(/\D/g,''),err=m=>{$('#lk-err').textContent=m};
+  if(v.length!==LS.len)return err(`Type ${LS.len} digits.`);if(/^(\d)\1+$/.test(v)||'0123456789'.includes(v)||'9876543210'.includes(v))return err('That’s easy to guess. Try another.');
+  if(LS.step==='new'){LS.a=v;LS.step='confirm';drawLockSet();return}
+  if(v!==LS.a){LS.step='new';LS.a='';drawLockSet();$('#lk-err').textContent='Those didn’t match. Start again.';return}
+  const salt=b64(crypto.getRandomValues(new Uint8Array(16))),iters=150000;const keep=LOCK||{};
+  LOCK={...keep,hash:await pinHash(v,salt,iters),salt,iters,len:LS.len,after:keep.after??60e3,fails:0,until:0};await lockSave();closeAll();render();
+  toast(LS.reset?'New passcode set':'App lock is on 🔒');
+  if(!LS.reset&&await faceIdAvailable())setTimeout(async()=>{if(confirm('Also unlock Pocketbook with Face ID?')){try{await faceIdSetup();toast('Face ID is on')}catch(e){alert('Face ID couldn’t be set up here, so the passcode will be used. ('+(e.message||e.name)+')')}}},500)}
+
 /* ---------- clean up my data ---------- */
 const EMO=/[\p{Extended_Pictographic}\u{1F1E6}-\u{1F1FF}\uFE0F\u200D\u20E3]/gu;
 const plainName=n=>String(n||'').replace(EMO,'').replace(/\s+/g,' ').trim();
@@ -934,6 +1019,7 @@ function openSettings(){const st=S.settings,li=st.lastImport;
   <div class="sec">Organise</div><div class="card list"><button class="lrow" data-act="cats"><span class="ic sm" style="background:#FDECEA">🏷️</span><span>Categories and subcategories</span><i>›</i></button><button class="lrow" data-act="wishset"><span class="ic sm" style="background:#FFF0D6">⏳</span><span>Wishlist waiting rules</span><i>›</i></button><button class="lrow" data-act="rcpage"><span class="ic sm" style="background:#E8EEF6">🔁</span><span>Recurring transactions</span><i>›</i></button><button class="lrow" data-act="favpage"><span class="ic sm" style="background:#FFF0D6">⭐</span><span>Quick-add favourites</span><i>›</i></button><button class="lrow" data-act="tagspage"><span class="ic sm" style="background:#FFF0D6">🏷️</span><span>Tags for trips and events</span><i>›</i></button><button class="lrow" data-act="owepage" data-v="in"><span class="ic sm" style="background:#E9F4EA">🤝</span><span>Money owed<small>Who owes me, and what I owe</small></span><i>›</i></button><button class="lrow" data-act="cleanpage"><span class="ic sm" style="background:#E8EEF6">🧹</span><span>Clean up my data<small>${(n=>n?n+" thing"+(n===1?"":"s")+" to look at":"Everything looks tidy")(cleanFind().n)}</small></span><i>›</i></button><button class="lrow" data-act="ckset"><span class="ic sm" style="background:#E9F4EA">🧾</span><span>Balance check-ins<small>${(st.checkin&&st.checkin.freq==="off")?"Off":(st.checkin&&st.checkin.freq==="monthly")?"Monthly":"Weekly"}</small></span><i>›</i></button></div>
   <div class="sec">Backup and restore</div><div class="card list">
    <button class="lrow" data-act="backup"><span class="ic sm" style="background:#E9F4EA">💾</span><span>Back up now<small>${st.lastBackup?'Last backup '+relDays(st.lastBackup):'Never backed up'}</small></span><i>›</i></button>
+   <button class="lrow" data-act="lockset"><span class="ic sm" style="background:#E9F4EA">🔒</span><span>App lock<small>${lockOn()?`On · ${LOCK.cred?"Face ID or passcode":"passcode"}`:"Off"}</small></span><i>›</i></button>
    <button class="lrow" data-act="drive"><span class="ic sm" style="background:#E8EEF6">☁️</span><span>Google Drive backups<small>${esc(driveStatus())}</small></span><i>›</i></button>
    <button class="lrow" data-act="snaps"><span class="ic sm" style="background:#FFF0D6">🕒</span><span>Automatic backups<small>${lastSnapAt?'Last saved '+relDays(lastSnapAt)+' · kept on this phone':'Saved daily on this phone'}</small></span><i>›</i></button>
    <button class="lrow" data-act="restore"><span class="ic sm" style="background:#FFF0D6">♻️</span><span>Restore from a backup file</span><i>›</i></button>
@@ -1881,7 +1967,11 @@ const A={
     const L=S.txns.filter(t=>{const d=t.date.slice(0,10);return d>=from&&d<=to&&!(t.tags||[]).includes(g.id)});if(!L.length){toast('Everything in those dates is already tagged');return}
     if(!confirm(`Tag ${L.length} transaction${L.length===1?'':'s'} from ${dayLabel(from)} to ${dayLabel(to)} with “${g.name}”?`))return;for(const t of L)t.tags=[...(t.tags||[]),g.id];save('txns');render();toast(`Tagged ${L.length}`)},
   cardpay:el=>payCard(el.dataset.id), cardstmt:el=>{const id=el.dataset.id;closeAll();setTimeout(()=>openCardStmt(id),$('#sheets .ov')?240:0)}, cardstmtsave:()=>saveCardStmt(false), cardstmtclear:()=>saveCardStmt(true),
-  safeopen:openSafe, hometab:el=>{UI.homeTab=el.dataset.v;UI.tab='home';render()},
+  safeopen:openSafe,
+  lockset:()=>{closeAll();setTimeout(()=>openLockSet(false),240)}, lklen:el=>{LS.len=+el.dataset.v;drawLockSet()}, lknext:lockNext,
+  lockchange:async()=>{const v=prompt('Type your current passcode');if(v==null)return;if((await pinHash(v.replace(/\D/g,''),LOCK.salt,LOCK.iters))!==LOCK.hash)return alert('That passcode isn’t right.');closeSheet();setTimeout(()=>openLockSet(true),240)},
+  lockoff:async()=>{const v=prompt('Type your passcode to turn off app lock');if(v==null)return;if((await pinHash(v.replace(/\D/g,''),LOCK.salt,LOCK.iters))!==LOCK.hash)return alert('That passcode isn’t right.');
+    LOCK=null;await Store.set('lock',null);closeAll();render();toast('App lock is off')}, hometab:el=>{UI.homeTab=el.dataset.v;UI.tab='home';render()},
   cleanpage:()=>{closeAll();UI.tab='clean';render();scrollTo(0,0)},
   clok:el=>{CL()[el.dataset.k]=1;save('settings');render()}, clreset:()=>{S.settings.cleanOk={};save('settings');render()},
   cldupdel:async el=>{const d=cleanFind().dups.find(x=>x.k===el.dataset.k);if(!d)return;const extra=d.L.slice(1);
@@ -1973,6 +2063,8 @@ const onField=e=>{const el=e.target;
     if(el.dataset.sfacc)s.accs[el.dataset.sfacc]=el.checked;else if(el.dataset.sf==='owe')s.owe=el.checked;else if(el.dataset.sf==='payday')s.payday=el.value?+el.value:null;
     else{const v=parseFloat(el.value.replace(/[^0-9.]/g,''));s.buffer=v>0?round2(v):0}
     save('settings');render();const st=$('.safesheet .panel')?.scrollTop;closeSheet();setTimeout(()=>{openSafe();const p=$('.safesheet .panel');if(p)p.scrollTop=st||0},240)}
+  else if(el.id==='lk-after'&&e.type==='change'){LOCK.after=+el.value;lockSave();toast('Saved')}
+  else if(el.id==='lk-face'&&e.type==='change'){if(el.checked){faceIdSetup().then(()=>{toast('Face ID is on');render()}).catch(er=>{el.checked=false;alert('Face ID couldn’t be set up here, so the passcode will be used. ('+(er.message||er.name)+')')})}else{delete LOCK.cred;lockSave();toast('Face ID is off')}}
   else if(el.dataset.drv&&e.type==='change'){const D=DRV();if(D){D.on=el.checked;save('settings');toast(el.checked?'Daily Drive backups on':'Daily Drive backups off')}}
   else if(el.dataset.sp&&SP){const r=SP.rows[+el.dataset.i];if(!r)return;if(el.dataset.sp==='name'){r.name=el.value;return}
     const v=el.value.replace(/[^0-9.]/g,'');r.amt=v;if(e.type==='change')drawSplit()}
@@ -2004,7 +2096,8 @@ document.addEventListener('input',onField);document.addEventListener('change',on
 (async function(){await Store.init();
   const[a,c,t,s,w,rc,fv,tg,io]=await Promise.all(['accounts','categories','txns','settings','wish','recur','fav','tags','iou'].map(k=>Store.get(k)));
   S={accounts:a||[],categories:c&&c.length?c:seedCategories(),txns:t||[],settings:s||{},wish:Array.isArray(w)?w:[],recur:Array.isArray(rc)?rc:[],fav:Array.isArray(fv)?fv:[],tags:Array.isArray(tg)?tg:[],iou:Array.isArray(io)?io:[]};sortTx();
-  if(!c||!c.length)save('categories');if(fixColours())save('categories','settings');render();
+  if(!c||!c.length)save('categories');if(fixColours())save('categories','settings');
+  await lockLoad();if(lockOn())await showLock();render();
   if(!S.settings.onboarded&&!S.txns.length&&!(isIOS&&!standalone()))setTimeout(openWelcome,350);
   if('serviceWorker'in navigator&&location.protocol.startsWith('http'))navigator.serviceWorker.register('sw.js',{updateViaCache:'none'}).then(r=>{r.update().catch(()=>{});document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible')r.update().catch(()=>{})})}).catch(()=>{});
   setTimeout(()=>Snap.daily(),1200);setTimeout(()=>{if(S.settings.sync&&S.settings.sync.layout){syncDefaults();syncAuto();budgetAuto();setTimeout(driveAuto,4000)}},2500);
