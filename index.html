@@ -171,7 +171,7 @@ input[type=datetime-local].in{min-height:48px}
 <div id="toast" role="status"></div>
 <script>
 'use strict';
-const APP_VERSION='33';
+const APP_VERSION='34';
 /* ---------- helpers ---------- */
 const $=(s,r=document)=>r.querySelector(s), $$=(s,r=document)=>[...r.querySelectorAll(s)];
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -228,7 +228,7 @@ async function save(...keys){if(!keys.length)keys=['accounts','categories','txns
   if(!persistAsked&&navigator.storage&&navigator.storage.persist){persistAsked=true;navigator.storage.persist().catch(()=>{})}}
 
 /* ---------- defaults from your Budget Tracker ---------- */
-const SEED_EXP=[['⛪️','Tithes/Offerings',[]],['🏠','Family Allowance',['Daddy','Mummy','Sook Ning']],['🍣','Food',['Eating out','Groceries','Bubble tea','Dessert','Other drinks']],['🚇','Transport',['Bus/MRT','Car','Taxi']],['📱','Subscriptions',['Giga','Gospel Partner','StarhubTV+']],['💪🏻','Health & Fitness',['Haircut','Medical appointments']],['🎬','Entertainment',['Sports','Others']],['🧢','Apparel',['Accessories','Clothes','Shoes']],['🛋️','Home',['Appliances','Books','Furniture','Tech','Toiletries']],['🎁','Gifts',[]],['🐶','Pets',[]],['✈️','Travel',[]],['📦','Miscellaneous',[]],['🛡️','Insurance',[]],['💰','Investment Fees',[]]];
+const SEED_EXP=[['⛪️','Tithes/Offerings',[]],['🏠','Family Allowance',[]],['🍣','Food',[]],['🚇','Transport',[]],['📱','Subscriptions',[]],['💪🏻','Health & Fitness',[]],['🎬','Entertainment',[]],['🧢','Apparel',[]],['🛋️','Home',[]],['🎁','Gifts',[]],['🐶','Pets',[]],['✈️','Travel',[]],['📦','Miscellaneous',[]],['🛡️','Insurance',[]],['💰','Investment Fees',[]]];
 const SEED_INC=[['💼','Salary'],['🎯','Bonus'],['🪙','Allowance'],['💻','Side income'],['📈','Investment income'],['🧧','Angpao'],['💵','Government Assurance'],['➕','Other']];
 const EXP_COL=['#C3B1E1','#F4B6C2','#F8A38A','#9CC3E6','#B8D8D8','#A8D5BA','#F5D98B','#D7C4F0','#E6C9A8','#F2C1AE','#FFCF99','#C9D6EA','#E8D6A0','#CDB4DB','#B5E0C8'];
 function seedCategories(){return[
