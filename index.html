@@ -53,7 +53,7 @@ h1{font-size:27px;font-weight:700;margin:6px 0 2px;letter-spacing:-.4px}
 .mnav button{width:38px;height:34px;border:0;background:none;font-size:20px;color:var(--accent-d);border-radius:10px}
 .mnav b{font-size:15px}
 .chips{display:flex;flex-wrap:wrap;gap:8px}
-.filt{margin-top:14px;flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none}.filt::-webkit-scrollbar{display:none}
+.filt{margin-top:14px;flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none;gap:6px}.filt .chip{padding:7px 10px;flex:1 1 auto}.filt::-webkit-scrollbar{display:none}
 .chip{border:1px solid var(--line);background:var(--card);border-radius:999px;padding:7px 14px;font-size:14px;white-space:nowrap}
 .chip.on{background:var(--accent-bg);border-color:var(--accent);color:var(--accent-t);font-weight:650}
 .chip.add{color:var(--accent-d);border-style:dashed}
@@ -181,7 +181,7 @@ body.shielded::after{content:'';position:fixed;inset:0;z-index:9998;background:v
 <div id="toast" role="status"></div>
 <script>
 'use strict';
-const APP_VERSION='39';
+const APP_VERSION='40';
 /* ---------- helpers ---------- */
 const $=(s,r=document)=>r.querySelector(s), $$=(s,r=document)=>[...r.querySelectorAll(s)];
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -309,7 +309,7 @@ function vHome(){const mk=curMonth(),L=monthTx(mk),T=totals(L),cmp=compareMonth(
   const arrow=cmp.pct==null?'':cmp.pct>0?` <span class="neg">▲ ${Math.round(cmp.pct)}%</span>`:` <span class="pos">▼ ${Math.round(-cmp.pct)}%</span>`;
   const B=budgetMonth(mk),ready=S.wish.filter(w=>wishState(w)==='ready').length,waiting=S.wish.filter(w=>wishState(w)==='waiting').length;
   const tab=(k,ic,l,sub,dot)=>`<button class="htab ${ht===k?'on':''}" data-act="hometab" data-v="${k}">${dot?`<span class="hdot">${dot}</span>`:''}<span class="hic">${ic}</span><b>${l}</b><small>${sub}</small></button>`;
-  const tabs=`<div class="htabs">${tab('overview','📊','Overview',`${money(T.e)} spent`)}${tab('budget','🎯','Budget',B&&B.bud>0?(B.left<0?`${money(-B.left)} over`:`${money(B.left)} left`):'Safe to spend',ready||'')}${(()=>{const has=S.accounts.some(a=>a.type==='investment'),nv=has?round2(invStats().reduce((s,x)=>s+x.net,0)):0;return tab('invest','📈','Investments',has?`${wDol(nv)} invested`:'Set up')})()}</div>`;
+  const tabs=`<div class="htabs">${tab('overview','📊','Overview',`${money(T.e)} spent`)}${tab('budget','🎯','Budget',B&&B.bud>0?(B.left<0?`${money(-B.left)} over`:`${money(B.left)} left`):'Safe to spend',ready||'')}${(()=>{const has=S.accounts.some(a=>a.type==='investment'),nv=has?round2(invStats().reduce((s,x)=>s+x.net,0)):0;return tab('invest','📈','Invest',has?`${wDol(nv)} invested`:'Set up')})()}</div>`;
   let body='';
   if(ht==='overview')body=`<div class="row2"><div class="stat exp"><div class="l">Expenses</div><div class="v">${money(T.e)}</div><div class="s">This month${arrow}</div></div>
    <div class="stat inc"><div class="l">Income</div><div class="v">${money(T.i)}</div><div class="s">This month</div></div></div>
@@ -335,9 +335,9 @@ function txListHTML(){const L=txFiltered(),T=totals(L),q=UI.q.trim();
   ${q?`<div class="sub" style="margin:10px 4px 0">${L.length} result${L.length===1?'':'s'} across all months${L.length>300?' (showing the newest 300)':''}</div>`:''}
   <div class="card sumrow"><div><div class="l">Income</div><div class="v pos">${money(T.i)}</div></div><div><div class="l">Expenses</div><div class="v neg">${money(T.e)}</div></div><div><div class="l">Net</div><div class="v">${money(T.i-T.e)}</div></div></div>
   ${L.length?grouped(q?L.slice(0,300):L):'<div class="empty">No transactions here.</div>'}`}
-function vTx(){return`<div class="top"><h1>Transactions</h1><button class="iconbtn" data-act="search" aria-label="Search">${UI.searching?'✕':'🔍'}</button></div>
+function vTx(){const fon=!!(UI.fAcc||UI.fCat||UI.fTag);return`<div class="top"><h1>Transactions</h1><div style="display:flex;gap:8px"><button class="iconbtn" data-act="txfilter" aria-label="Filter" style="position:relative;${fon?'background:var(--accent-bg);border-color:#F7D9A4':''}"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 5h18l-7 8.5V19l-4 2v-7.5z"/></svg>${fon?'<span class="hdot" style="top:-4px;right:-4px;min-width:10px;height:10px;padding:0;background:var(--accent)"></span>':''}</button><button class="iconbtn" data-act="search" aria-label="Search">${UI.searching?'✕':'🔍'}</button></div></div>
   ${UI.searching?`<input class="in search" id="q" type="search" placeholder="Search notes, categories, amounts" value="${esc(UI.q)}" autocomplete="off">`:''}
-  <div class="chips filt">${['all','expense','income','transfer','invest'].map(k=>`<button class="chip ${UI.txType===k?'on':''}" data-act="txtype" data-v="${k}">${LBL[k]}</button>`).join('')}<button class="chip ${UI.fAcc||UI.fCat||UI.fTag?'on':''}" data-act="txfilter">Filter ▾</button></div>
+  <div class="chips filt">${['all','expense','income','transfer','invest'].map(k=>`<button class="chip ${UI.txType===k?'on':''}" data-act="txtype" data-v="${k}">${LBL[k]}</button>`).join('')}</div>
   ${UI.q.trim()||UI.fTag?'':monthNav('tx')}<div id="txlist">${txListHTML()}</div>`}
 function lineChart(vals,mk){if(!vals.some(v=>v>0))return'<div class="empty">No spending to chart yet.</div>';const W=320,H=150,L=30,R=8,T=18,B=20,n=vals.length;const max=Math.max(...vals,1);
   const nice=(()=>{const p=Math.pow(10,Math.floor(Math.log10(max)));for(const m of[1,2,2.5,5,10])if(m*p>=max)return m*p;return 10*p})();
@@ -1033,7 +1033,7 @@ function openClose(mk){const st=closeSteps(mk),L=monthTx(mk).filter(t=>!notMine(
     <div class="sub" style="margin-top:4px">${pe!=null?`Spending ${pe>0?`<span class="neg">up ${pe}%</span>`:`<span class="pos">down ${-pe}%</span>`} on ${MONTH[+shiftMonth(mk,-1).slice(5)-1]}`:''}${B&&B.bud>0?`${pe!=null?' · ':''}${B.spent<=B.bud?`<span class="pos">within budget</span> (${money(B.left)} left)`:`<span class="neg">${money(-B.left)} over budget</span>`}`:''}</div></div>
    ${cats.length?`<div class="card"><div class="card-h"><h3>Top categories</h3></div>${cats.map(x=>`<div class="lg"><span>${x.c?x.c.emoji:''}</span><span class="n">${esc(x.c?x.c.name:'Other')}</span><span style="font-weight:650">${money(x.v)}</span></div>`).join('')}
     ${big?`<div class="sub" style="margin-top:8px">Biggest buy: ${money(big.amount)}${big.note?` · ${esc(big.note)}`:''}</div>`:''}${sk.length?`<div class="sub" style="margin-top:4px">🌱 Skipped ${sk.length} wishlist item${sk.length===1?'':'s'}, ${money(sk.reduce((s,w)=>s+w.price,0))} kept</div>`:''}</div>`:''}
-   <div class="card"><div class="sumrow"><div><div class="l">Earned</div><div class="v pos">${money(T.i)}</div></div><div><div class="l">Saved</div><div class="v ${T.i-T.e<0?'neg':'pos'}">${money(T.i-T.e)}</div></div></div></div>
+   <div class="card"><div class="sumrow"><div><div class="l">Earned</div><div class="v pos">${money(T.i)}</div></div><div><div class="l">Saved</div><div class="v ${T.i-T.e<0?'neg':''}">${money(T.i-T.e)}</div></div></div></div>
    ${(()=>{const iv=invOutside(monthTx(mk));return iv.in||iv.out?`<div class="card"><div class="lg"><span>📈</span><span class="n">Net invested${iv.out?` (put in ${money(iv.in)}, taken out ${money(iv.out)})`:''}</span><span style="font-weight:650">${money(iv.net)}</span></div>${iv.in?`<div class="sub">🔁 Regular ${money(iv.reg)} · ⚡ One-off ${money(iv.one)}</div>`:''}</div>`:''})()}
    <button class="btn" data-act="closedone" data-mk="${mk}">${st.every(x=>x.done)?`Close ${name}`:`Close ${name} anyway`}</button>
    <p class="hint">Closing just hides this reminder. Nothing is locked, and you can still edit ${name}’s transactions.</p>`,'closesheet')}
@@ -1344,7 +1344,7 @@ function vYear(){const y=UI.year||reviewYear(),D=yearData(y),T=D.T,saved=round2(
   <div class="row2" style="grid-template-columns:1fr">${stat('You spend most on',WDL[wdMax],`${money(D.wd[wdMax])} across the year`)}</div>
   ${D.trips.length?`<div class="card"><div class="card-h"><h3>Trips and events</h3></div>${D.trips.slice(0,5).map(x=>`<div class="lg"><span>${x.g.emoji||'🏷️'}</span><span class="n">${esc(x.g.name)}</span><span style="font-weight:650">${money(x.v)}</span></div>`).join('')}</div>`:''}
   <div class="sec">Earning, saving and investing</div>
-  <div class="row2">${stat('Earned',money(T.i),'','pos')}${stat('Saved',money(saved),rate!=null?`${Math.round(rate*100)}% of what came in`:'',saved<0?'neg':'pos')}</div>
+  <div class="row2">${stat('Earned',money(T.i),'','pos')}${stat('Saved',money(saved),rate!=null?`${Math.round(rate*100)}% of what came in`:'',saved<0?'neg':'')}</div>
   ${D.inc.length?`<div class="card"><div class="card-h"><h3>Where money came from</h3></div>${D.inc.slice(0,6).map(x=>`<div class="lg"><span>${x.c?x.c.emoji:''}</span><span class="n">${esc(x.c?x.c.name:'Other')}</span><span class="pos" style="font-weight:650">${money(x.v)}</span></div>`).join('')}</div>`:''}
   ${(()=>{const iv=invOutside(S.txns.filter(t=>t.date.startsWith(y+'-')));return iv.in||iv.out?`<div class="card"><div class="card-h"><h3>📈 Net invested</h3><span style="font-weight:700">${money(iv.net)}</span></div><div class="sub">Put in ${money(iv.in)}${iv.out?` · taken out ${money(iv.out)}`:''} · 🔁 Regular ${money(iv.reg)} · ⚡ One-off ${money(iv.one)}</div></div>`:''})()}
   <div class="sec">Habits</div>
