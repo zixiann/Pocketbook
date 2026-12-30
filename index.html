@@ -181,7 +181,7 @@ body.shielded::after{content:'';position:fixed;inset:0;z-index:9998;background:v
 <div id="toast" role="status"></div>
 <script>
 'use strict';
-const APP_VERSION='41';
+const APP_VERSION='42';
 /* ---------- helpers ---------- */
 const $=(s,r=document)=>r.querySelector(s), $$=(s,r=document)=>[...r.querySelectorAll(s)];
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -481,7 +481,7 @@ function moveFields(accs,opts){
   if(F.type!=='invest')return`<label class="f">From</label><select class="in" data-in="accountId">${opts(F.accountId)}</select><label class="f">To</label><select class="in" data-in="toAccountId">${opts(F.toAccountId,'Choose an account')}</select>`;
   const P=accs.filter(isPort),N=accs.filter(a=>!isPort(a)),out=F.dir==='out';
   const o=(list,sel,ph)=>(ph?`<option value="">${ph}</option>`:'')+list.map(a=>`<option value="${a.id}" ${a.id===sel?'selected':''}>${a.emoji} ${esc(a.name)}</option>`).join('');
-  if(!P.length)return`<div class="banner"><span>📈</span><div class="bt"><b>Add an investment account first</b>Invest entries move money from a bank or cash account into an account with the type Investment (Endowus, Syfe, IBKR…).<div class="acts"><button data-act="accnewinv">Add investment account</button></div></div></div>`;
+  if(!P.length)return`<div class="banner"><span>📈</span><div class="bt"><b>Add an investment account first</b>Invest entries move money from a bank or cash account into an account with the type Investment.<div class="acts"><button data-act="accnewinv">Add investment account</button></div></div></div>`;
   return`<div class="seg" style="margin-top:4px"><button class="${!out?'on':''}" data-act="fdir" data-v="in">📈 Put money in</button><button class="${out?'on':''}" data-act="fdir" data-v="out">↩️ Take money out</button></div>
   <label class="f">From</label><select class="in" data-in="accountId">${o(out?P:N,F.accountId,'Choose an account')}</select>
   <label class="f">To</label><select class="in" data-in="toAccountId">${o(out?N:P,F.toAccountId,'Choose an account')}</select>
@@ -527,7 +527,7 @@ function openAccView(id){const a=accById(id);if(!a)return;const bal=balances()[i
   ${L.length?grouped(L.slice(0,40),id):'<div class="empty">No transactions in this account yet.</div>'}`)}
 function openAccEdit(id){const a=id?accById(id):{name:'',emoji:'🏦',type:'bank',opening:0,archived:false};const bal=id?(balances()[id]||0):0;
   openSheet(head(id?'Edit account':'New account')+`<div class="accform" data-id="${id||''}">
-  <div class="row-e"><input class="in emoji" id="a-emoji" value="${esc(a.emoji)}" aria-label="Icon"><input class="in" id="a-name" value="${esc(a.name)}" placeholder="DBS Multiplier" aria-label="Account name"></div>
+  <div class="row-e"><input class="in emoji" id="a-emoji" value="${esc(a.emoji)}" aria-label="Icon"><input class="in" id="a-name" value="${esc(a.name)}" aria-label="Account name"></div>
   <label class="f">Type</label><select class="in" id="a-type">${Object.entries(ACC_TYPES).map(([k,v])=>`<option value="${k}" ${k===a.type?'selected':''}>${v.emoji} ${v.label}</option>`).join('')}</select>
   <label class="f">${id?'Current balance':'Starting balance'}</label><input class="in" id="a-bal" inputmode="decimal" value="${id?bal.toFixed(2):''}" placeholder="0.00">
   <div ${on('fx')?'':'style="display:none"'}><label class="f">Overseas fee % <span class="opt">(optional)</span></label><input class="in" id="a-fxfee" inputmode="decimal" value="${a.fxFee?esc(String(a.fxFee)):''}" placeholder="e.g. 3.25">
@@ -629,7 +629,7 @@ function invDonut(X){const sp=X.filter(x=>x.net>0).map(x=>({name:x.a.name,emoji:
   return sp.length?`<div class="ov-wrap">${donut(sp,tot,'Invested',128,wDol(tot))}${legend(sp,tot,wDol)}</div>`:''}
 /* Home → 📈 Investments sub-tab */
 function invHomeTab(){const sg=v=>(v>0?'+':v<0?'−':'')+money(Math.abs(v));
-  if(!S.accounts.some(a=>a.type==='investment'))return`<div class="card"><div class="card-h"><h3>📈 Investments</h3></div><div class="sub" style="line-height:1.55">Add an account with the type <b>Investment</b> (Endowus, Syfe, IBKR, SSBs, fixed deposits…), then log money going in or out with the <b>Invest</b> type.</div><button class="btn sm" style="margin-top:12px" data-act="accnewinv">＋ Add an investment account</button></div>`;
+  if(!S.accounts.some(a=>a.type==='investment'))return`<div class="card"><div class="card-h"><h3>📈 Investments</h3></div><div class="sub" style="line-height:1.55">Add an account with the type <b>Investment</b>, then log money going in or out with the <b>Invest</b> type.</div><button class="btn sm" style="margin-top:12px" data-act="accnewinv">＋ Add an investment account</button></div>`;
   const X=invStats(),now=new Date(),net=round2(X.reduce((s,x)=>s+x.net,0)),tm=invOutside(monthTx(curMonth())),ty=invOutside(S.txns.filter(t=>t.date.startsWith(now.getFullYear()+'-')));
   const wv=X.filter(x=>x.val),value=round2(X.reduce((s,x)=>s+(x.val?x.val.v:x.net),0)),gain=round2(wv.reduce((s,x)=>s+x.gain,0));
   const rec=invRecurring(),recMo=round2(rec.reduce((s,x)=>s+x.mo,0)),R=S.txns.filter(t=>retStream(t)&&t.date.startsWith(now.getFullYear()+'-')),ret=round2(R.reduce((s,t)=>s+t.amount,0));
@@ -657,7 +657,7 @@ function netBars(vals,labels,color){const W=320,H=150,T=16,B=22,n=vals.length,bw
 function vInv(){const X=invStats(),now=new Date(),y=UI.invYear||now.getFullYear(),back=UI.invBack==='home'?`<button class="link" data-act="hometab" data-v="invest" style="padding:4px 0;margin-top:2px">‹ Home</button>`:`<button class="link" data-act="tab" data-tab="acc" style="padding:4px 0;margin-top:2px">‹ Accounts</button>`;
   const top=`<div class="top"><div><h1 style="margin-top:0">Investments</h1><div class="sub">What you’ve put into each stream</div></div></div>`;
   const conv=S.txns.filter(convOK).length;
-  if(!X.length)return`${back}${top}<div class="card"><div class="sub" style="line-height:1.55">Any account with the type <b>Investment</b> (Endowus, Syfe, IBKR, SSBs, fixed deposits…) shows up here as a stream. Log money going in or out with the <b>Invest</b> type in Add transaction.</div><button class="btn" data-act="accnewinv">＋ Add an investment account</button></div>${S.accounts.some(a=>a.type==='investment')?'<button class="btn ghost" data-act="invaccs">Which accounts count</button>':''}`;
+  if(!X.length)return`${back}${top}<div class="card"><div class="sub" style="line-height:1.55">Any account with the type <b>Investment</b> shows up here as a stream. Log money going in or out with the <b>Invest</b> type in Add transaction.</div><button class="btn" data-act="accnewinv">＋ Add an investment account</button></div>${S.accounts.some(a=>a.type==='investment')?'<button class="btn ghost" data-act="invaccs">Which accounts count</button>':''}`;
   const net=round2(X.reduce((s,x)=>s+x.net,0)),ty=invOutside(S.txns.filter(t=>t.date.startsWith(now.getFullYear()+'-'))),tm=invOutside(monthTx(curMonth()));
   const wv=X.filter(x=>x.val),value=round2(X.reduce((s,x)=>s+(x.val?x.val.v:x.net),0)),gain=round2(wv.reduce((s,x)=>s+x.gain,0)),gBase=round2(wv.reduce((s,x)=>s+(x.val.v-x.gain),0));
   const rec=invRecurring(),recMo=round2(rec.reduce((s,x)=>s+x.mo,0));
@@ -1488,10 +1488,10 @@ function saveSplit(){const err=m=>{$('#sp-err').textContent=m};const{others,mine
   sortTx();S.settings.lastAccount=F.accountId;save('txns','settings');closeAll();render();toast(`Split saved. ${money(others)} owed to you.`)}
 /* money I owe */
 function openIou(id){const o=id?S.iou.find(x=>x.id===id):{person:'',amount:'',note:'',date:today10()};if(!o)return;const ppl=people();
-  openSheet(head(id?'Edit':'I owe someone')+`<div class="iouform" data-id="${id||''}"><label class="f" style="margin-top:0">Who?</label><input class="in" id="io-p" value="${esc(o.person)}" placeholder="e.g. Mei" autocomplete="off" autocapitalize="words">
+  openSheet(head(id?'Edit':'I owe someone')+`<div class="iouform" data-id="${id||''}"><label class="f" style="margin-top:0">Who?</label><input class="in" id="io-p" value="${esc(o.person)}" autocomplete="off" autocapitalize="words">
    ${ppl.length?`<div class="chips" style="margin-top:8px">${ppl.slice(0,8).map(n=>`<button class="chip" data-act="iouname" data-v="${esc(n)}">${esc(n)}</button>`).join('')}</div>`:''}
    <label class="f">How much?</label><div class="row-e"><span class="in" style="width:auto;flex:none;color:var(--muted)">${esc(hsym())}</span><input class="in" id="io-a" inputmode="decimal" value="${esc(String(o.amount))}" placeholder="0.00"></div>
-   <label class="f">What for? <span class="opt">(optional)</span></label><input class="in" id="io-n" value="${esc(o.note||'')}" placeholder="e.g. Lunch at Maxwell" autocomplete="off">
+   <label class="f">What for? <span class="opt">(optional)</span></label><input class="in" id="io-n" value="${esc(o.note||'')}" autocomplete="off">
    <label class="f">When</label><input class="in" type="date" id="io-d" value="${esc(o.date)}">
    <p class="hint">This is only a note. When you pay them back, tap Pay back and log it under its real category (e.g. Food).</p>
    <div class="err" id="io-err"></div><button class="btn" data-act="iousave">Save</button>
@@ -1538,7 +1538,7 @@ function vTag(){const g=tagById(UI.tagId);if(!g){UI.tab='tags';return vTags()}co
 let TG=null;
 function openTagEdit(id,fromTx){const g=id?tagById(id):{name:'',emoji:'✈️',from:'',to:'',budget:'',archived:false,auto:true};if(!g)return;TG={id,fromTx};
   openSheet(head(id?'Edit tag':'New tag')+`<div class="tagform">
-  <div class="row-e"><input class="in emoji" id="g-emoji" value="${esc(g.emoji||'🏷️')}" aria-label="Icon"><input class="in" id="g-name" value="${esc(g.name)}" placeholder="e.g. Japan 2027, CNY, Wedding" autocomplete="off"></div>
+  <div class="row-e"><input class="in emoji" id="g-emoji" value="${esc(g.emoji||'🏷️')}" aria-label="Icon"><input class="in" id="g-name" value="${esc(g.name)}" autocomplete="off"></div>
   <div class="sec" style="margin-left:2px">Tag automatically <span class="opt">(optional)</span></div>
   <div class="tier"><div><label class="f">From</label><input class="in" type="date" id="g-from" value="${esc(g.from||'')}"></div><div><label class="f">To</label><input class="in" type="date" id="g-to" value="${esc(g.to||'')}"></div></div>
   <p class="hint">Every transaction you add on these dates gets this tag, so you can’t forget. Leave blank to tag by hand only.</p>
@@ -1721,7 +1721,7 @@ function drawFavForm(){const b=$('.fvsheet .body');if(!b)return;const accs=accLi
   const opts=(sel,ph)=>(ph?`<option value="">${ph}</option>`:'')+accs.map(a=>`<option value="${a.id}" ${a.id===sel?'selected':''}>${a.emoji} ${esc(a.name)}</option>`).join('');
   const cats=S.categories.filter(c=>c.type===FV.type&&(!c.hidden||c.id===FV.categoryId)),c=catById(FV.categoryId);
   b.innerHTML=`<div class="seg">${['expense','income','transfer',...(on('inv')||FV.type==='invest'?['invest']:[])].map(k=>`<button class="${FV.type===k?'on '+k:''}" data-act="fvtype" data-v="${k}">${LBL[k]}</button>`).join('')}</div>
-  <label class="f">Name on the button</label><input class="in" data-fv="name" value="${esc(FV.name)}" placeholder="e.g. Kopi, Bus, Lunch" autocomplete="off">
+  <label class="f">Name on the button</label><input class="in" data-fv="name" value="${esc(FV.name)}" autocomplete="off">
   <label class="f">Amount <span class="opt">(leave blank if it changes each time)</span></label><div class="row-e"><span class="in" style="width:auto;flex:none;color:var(--muted)">${esc(hsym())}</span><input class="in" data-fv="amountStr" inputmode="decimal" value="${esc(FV.amountStr)}" placeholder="Ask me each time" autocomplete="off"></div>
   ${mv(FV.type)?`<label class="f">From</label><select class="in" data-fv="accountId">${opts(FV.accountId)}</select><label class="f">To</label><select class="in" data-fv="toAccountId">${opts(FV.toAccountId,'Choose account')}</select>`
   :`<label class="f">Category</label><select class="in" data-fv="categoryId"><option value="">Choose category</option>${cats.map(x=>`<option value="${x.id}" ${x.id===FV.categoryId?'selected':''}>${x.emoji} ${esc(x.name)}</option>`).join('')}</select>
@@ -1814,7 +1814,7 @@ function drawRecurForm(){const b=$('.rcsheet .body');if(!b)return;const accs=acc
    ${c&&c.subs.length?`<label class="f">Subcategory <span class="opt">(optional)</span></label><select class="in" data-rc="sub"><option value="">None</option>${c.subs.map(x=>`<option value="${esc(x)}" ${x===RF.sub?'selected':''}>${esc(x)}</option>`).join('')}</select>`:''}
    <label class="f">Account</label><select class="in" data-rc="accountId">${opts(RF.accountId)}</select>`}
   ${RF.type==='invest'?`<p class="hint">Recurring investments are counted as 🔁 Regular. Pick an investment account on one side.</p>`:''}
-  <label class="f">Note</label><input class="in" data-rc="note" value="${esc(RF.note)}" placeholder="e.g. Spotify, Phone bill, Allowance" autocomplete="off">
+  <label class="f">Note</label><input class="in" data-rc="note" value="${esc(RF.note)}" autocomplete="off">
   <label class="f">Repeats</label><select class="in" data-rc="freq">${Object.entries(FREQ).map(([k,v])=>`<option value="${k}" ${k===RF.freq?'selected':''}>${v.l}</option>`).join('')}</select>
   <label class="f">${RF.id?'Repeats from':'First date'}</label><input class="in" type="date" data-rc="start" value="${esc(RF.start)}">
   <p class="hint" id="rc-when">${esc(recFreqText({...RF,start:RF.start||today10()}))}.${past?' The first date is in the past, so you’ll be asked about each date since then.':''}</p>
@@ -1981,11 +1981,11 @@ function openWishEdit(id,pre){const w=id?wishById(id):{name:'',price:'',url:'',s
   WF={id,photo:w.photo||'',sub:w.sub||''};const cats=S.categories.filter(c=>c.type==='expense'&&(!c.hidden||c.id===w.categoryId));
   const decided=id&&(w.status==='bought'||w.status==='skipped');
   openSheet(head(id?'Edit wishlist item':'Add to wishlist')+`<div class="wform">
-  <label class="f" style="margin-top:0">What is it?</label><input class="in" id="w-name" value="${esc(w.name)}" placeholder="e.g. Noise-cancelling headphones" autocomplete="off">
+  <label class="f" style="margin-top:0">What is it?</label><input class="in" id="w-name" value="${esc(w.name)}" autocomplete="off">
   <label class="f">Price</label><div class="row-e"><span class="in" style="width:auto;flex:none;color:var(--muted)">${esc(hsym())}</span><input class="in" id="w-price" inputmode="decimal" value="${esc(w.price===''?'':String(w.price))}" placeholder="0.00" autocomplete="off"></div>
   <p class="hint" id="w-wait"></p>
   <label class="f">Link <span class="opt">(optional)</span></label><div class="row-e"><input class="in" id="w-url" value="${esc(w.url)}" placeholder="Copy a shop link, then tap Paste" autocomplete="off" autocapitalize="none" spellcheck="false" inputmode="url"><button class="btn ghost sm" style="width:auto;flex:none;padding:11px 14px" data-act="wpaste">Paste</button></div>
-  <label class="f">Shop <span class="opt">(optional)</span></label><input class="in" id="w-store" value="${esc(w.store)}" placeholder="e.g. Shopee" autocomplete="off">
+  <label class="f">Shop <span class="opt">(optional)</span></label><input class="in" id="w-store" value="${esc(w.store)}" autocomplete="off">
   <label class="f">Category <span class="opt">(optional)</span></label><select class="in" id="w-cat"><option value="">Choose later</option>${cats.map(c=>`<option value="${c.id}" ${c.id===w.categoryId?'selected':''}>${c.emoji} ${esc(c.name)}</option>`).join('')}</select>
   <div id="w-sub-wrap"></div>
   <label class="f">Why do I want this?</label><textarea class="in" id="w-why" rows="3" placeholder="Be honest. What problem does it solve? What made you want it right now?">${esc(w.why)}</textarea>
