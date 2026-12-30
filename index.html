@@ -181,7 +181,7 @@ body.shielded::after{content:'';position:fixed;inset:0;z-index:9998;background:v
 <div id="toast" role="status"></div>
 <script>
 'use strict';
-const APP_VERSION='38';
+const APP_VERSION='39';
 /* ---------- helpers ---------- */
 const $=(s,r=document)=>r.querySelector(s), $$=(s,r=document)=>[...r.querySelectorAll(s)];
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -1029,11 +1029,12 @@ function openClose(mk){const st=closeSteps(mk),L=monthTx(mk).filter(t=>!notMine(
   const big=L.filter(t=>t.type==='expense').sort((a,b)=>b.amount-a.amount)[0],sk=S.wish.filter(w=>w.status==='skipped'&&localISO(new Date(w.decidedAt)).startsWith(mk)),pe=P.e>0?Math.round((T.e-P.e)/P.e*100):null;
   openSheet(head(`Close ${name}`)+`<div class="card list" style="margin-top:0">${st.map(x=>`<div class="lrow" style="align-items:flex-start"><span class="ic sm" style="background:${x.done?'var(--inc-bg)':'#FFF0D6'}">${x.done?'✓':'○'}</span><span>${esc(x.t)}<small>${esc(x.s)}</small></span>${x.a?`<button class="chip" data-act="${x.a.act}" data-id="${esc(x.a.id||'')}" data-mk="${mk}">${esc(x.a.l)}</button>`:''}</div>`).join('')}</div>
    <div class="sec">${name} at a glance</div>
-   <div class="card"><div class="sumrow"><div><div class="l">Spent</div><div class="v neg">${money(T.e)}</div></div><div><div class="l">Earned</div><div class="v pos">${money(T.i)}</div></div><div><div class="l">Saved</div><div class="v ${T.i-T.e<0?'neg':'pos'}">${money(T.i-T.e)}</div></div></div>
-    <div class="sub" style="margin-top:10px;text-align:center">${pe!=null?`Spending ${pe>0?`<span class="neg">up ${pe}%</span>`:`<span class="pos">down ${-pe}%</span>`} on ${MONTH[+shiftMonth(mk,-1).slice(5)-1]}`:''}${B&&B.bud>0?`${pe!=null?' · ':''}${B.spent<=B.bud?`<span class="pos">within budget</span> (${money(B.left)} left)`:`<span class="neg">${money(-B.left)} over budget</span>`}`:''}</div></div>
-   ${(()=>{const iv=invOutside(monthTx(mk));return iv.in||iv.out?`<div class="card"><div class="lg"><span>📈</span><span class="n">Invested${iv.out?` (put in ${money(iv.in)}, taken out ${money(iv.out)})`:''}</span><span style="font-weight:650">${money(iv.net)}</span></div>${iv.in?`<div class="sub">🔁 Regular ${money(iv.reg)} · ⚡ One-off ${money(iv.one)}</div>`:''}</div>`:''})()}
+   <div class="card"><div class="l" style="font-size:13px;color:var(--muted)">Spent</div><div class="big neg">${money(T.e)}</div>
+    <div class="sub" style="margin-top:4px">${pe!=null?`Spending ${pe>0?`<span class="neg">up ${pe}%</span>`:`<span class="pos">down ${-pe}%</span>`} on ${MONTH[+shiftMonth(mk,-1).slice(5)-1]}`:''}${B&&B.bud>0?`${pe!=null?' · ':''}${B.spent<=B.bud?`<span class="pos">within budget</span> (${money(B.left)} left)`:`<span class="neg">${money(-B.left)} over budget</span>`}`:''}</div></div>
    ${cats.length?`<div class="card"><div class="card-h"><h3>Top categories</h3></div>${cats.map(x=>`<div class="lg"><span>${x.c?x.c.emoji:''}</span><span class="n">${esc(x.c?x.c.name:'Other')}</span><span style="font-weight:650">${money(x.v)}</span></div>`).join('')}
     ${big?`<div class="sub" style="margin-top:8px">Biggest buy: ${money(big.amount)}${big.note?` · ${esc(big.note)}`:''}</div>`:''}${sk.length?`<div class="sub" style="margin-top:4px">🌱 Skipped ${sk.length} wishlist item${sk.length===1?'':'s'}, ${money(sk.reduce((s,w)=>s+w.price,0))} kept</div>`:''}</div>`:''}
+   <div class="card"><div class="sumrow"><div><div class="l">Earned</div><div class="v pos">${money(T.i)}</div></div><div><div class="l">Saved</div><div class="v ${T.i-T.e<0?'neg':'pos'}">${money(T.i-T.e)}</div></div></div></div>
+   ${(()=>{const iv=invOutside(monthTx(mk));return iv.in||iv.out?`<div class="card"><div class="lg"><span>📈</span><span class="n">Net invested${iv.out?` (put in ${money(iv.in)}, taken out ${money(iv.out)})`:''}</span><span style="font-weight:650">${money(iv.net)}</span></div>${iv.in?`<div class="sub">🔁 Regular ${money(iv.reg)} · ⚡ One-off ${money(iv.one)}</div>`:''}</div>`:''})()}
    <button class="btn" data-act="closedone" data-mk="${mk}">${st.every(x=>x.done)?`Close ${name}`:`Close ${name} anyway`}</button>
    <p class="hint">Closing just hides this reminder. Nothing is locked, and you can still edit ${name}’s transactions.</p>`,'closesheet')}
 
@@ -1330,10 +1331,9 @@ function vYear(){const y=UI.year||reviewYear(),D=yearData(y),T=D.T,saved=round2(
   const parts=catSlices(D.cats,6),wdMax=D.wd.indexOf(Math.max(...D.wd));const WDL=['Sundays','Mondays','Tuesdays','Wednesdays','Thursdays','Fridays','Saturdays'];
   const stat=(l,v,s,cls='')=>`<div class="stat" style="background:var(--card);border:1px solid var(--line)"><div class="l" style="color:var(--muted)">${l}</div><div class="v ${cls}">${v}</div>${s?`<div class="s" style="color:var(--muted)">${s}</div>`:''}</div>`;
   return`${back}<div class="top"><div><h1 style="margin-top:0">🎉 Your ${y}</h1><div class="sub">${partial?`So far, up to ${MON[new Date().getMonth()]}`:'Year in review'}</div></div><button class="iconbtn" data-act="yearshare" aria-label="Share summary">↗</button></div>${nav}
+  <div class="sec">Spending</div>
   <div class="card" style="background:var(--accent-bg);border-color:#F7D9A4"><div class="sub" style="color:var(--accent-t)">You spent</div><div class="big">${money(T.e)}</div>
    <div class="sub">${pe!=null?`${pe>0?`<span class="neg">▲ ${pe}%</span>`:`<span class="pos">▼ ${-pe}%</span>`} vs ${y-1} (${money(D.TP.e)}) · `:''}about ${money(avgM)} a month</div></div>
-  <div class="row2">${stat('Earned',money(T.i),'','pos')}${stat('Saved',money(saved),rate!=null?`${Math.round(rate*100)}% of what came in`:'',saved<0?'neg':'pos')}</div>
-  ${(()=>{const iv=invOutside(S.txns.filter(t=>t.date.startsWith(y+'-')));return iv.in||iv.out?`<div class="card"><div class="card-h"><h3>📈 Invested</h3><span style="font-weight:700">${money(iv.net)}</span></div><div class="sub">Put in ${money(iv.in)}${iv.out?` · taken out ${money(iv.out)}`:''} · 🔁 Regular ${money(iv.reg)} · ⚡ One-off ${money(iv.one)}</div></div>`:''})()}
   <div class="card"><div class="card-h"><h3>Month by month</h3></div>${monthBars(D.months,hi)}
    <div class="sub" style="margin-top:6px">Biggest month: <b>${MONTH[hi]}</b> (${money(D.active[hi])})${lo>=0&&lo!==hi?` · lightest: <b>${MONTH[lo]}</b> (${money(D.active[lo])})`:''}</div></div>
   <div class="card"><div class="card-h"><h3>Where it went</h3></div><div class="ov-wrap">${donut(parts,T.e,'Spent',128)}${legend(parts,T.e)}</div>
@@ -1341,13 +1341,18 @@ function vYear(){const y=UI.year||reviewYear(),D=yearData(y),T=D.T,saved=round2(
   ${D.top.length?`<div class="card"><div class="card-h"><h3>Your regulars</h3></div>${D.top.map(h=>{const c=catById(h.cat);return`<div class="lg"><span>${c?c.emoji:'🧾'}</span><span class="n"><b style="font-weight:650">${esc(h.name)}</b> × ${h.n}</span><span style="font-weight:650">${money(h.v)}</span></div>`}).join('')}
    <div class="sub" style="margin-top:6px">${esc(D.top[0].name)} ${D.top[0].n} times, about ${money(D.top[0].v/D.top[0].n)} each.</div></div>`:''}
   ${D.big.length?`<div class="card"><div class="card-h"><h3>Biggest buys</h3></div><div class="list">${D.big.map(t=>txRow(t)).join('')}</div></div>`:''}
-  <div class="row2">${stat('You spend most on',WDL[wdMax],`${money(D.wd[wdMax])} across the year`)}${stat('Days logged',`${D.days} / ${D.totalDays}`,`${D.n} transactions`)}</div>
+  <div class="row2" style="grid-template-columns:1fr">${stat('You spend most on',WDL[wdMax],`${money(D.wd[wdMax])} across the year`)}</div>
   ${D.trips.length?`<div class="card"><div class="card-h"><h3>Trips and events</h3></div>${D.trips.slice(0,5).map(x=>`<div class="lg"><span>${x.g.emoji||'🏷️'}</span><span class="n">${esc(x.g.name)}</span><span style="font-weight:650">${money(x.v)}</span></div>`).join('')}</div>`:''}
-  ${D.skipped.length||D.bought.length||D.bmonths||D.lent?`<div class="card"><div class="card-h"><h3>Good habits</h3></div>
+  <div class="sec">Earning, saving and investing</div>
+  <div class="row2">${stat('Earned',money(T.i),'','pos')}${stat('Saved',money(saved),rate!=null?`${Math.round(rate*100)}% of what came in`:'',saved<0?'neg':'pos')}</div>
+  ${D.inc.length?`<div class="card"><div class="card-h"><h3>Where money came from</h3></div>${D.inc.slice(0,6).map(x=>`<div class="lg"><span>${x.c?x.c.emoji:''}</span><span class="n">${esc(x.c?x.c.name:'Other')}</span><span class="pos" style="font-weight:650">${money(x.v)}</span></div>`).join('')}</div>`:''}
+  ${(()=>{const iv=invOutside(S.txns.filter(t=>t.date.startsWith(y+'-')));return iv.in||iv.out?`<div class="card"><div class="card-h"><h3>📈 Net invested</h3><span style="font-weight:700">${money(iv.net)}</span></div><div class="sub">Put in ${money(iv.in)}${iv.out?` · taken out ${money(iv.out)}`:''} · 🔁 Regular ${money(iv.reg)} · ⚡ One-off ${money(iv.one)}</div></div>`:''})()}
+  <div class="sec">Habits</div>
+  <div class="card"><div class="card-h"><h3>Good habits</h3></div>
+   <div class="lg"><span>📝</span><span class="n">Days logged</span><span style="font-weight:650">${D.days} / ${D.totalDays}</span></div>
    ${D.skipped.length?`<div class="lg"><span>🌱</span><span class="n">Skipped ${D.skipped.length} wishlist item${D.skipped.length===1?'':'s'}</span><span class="pos" style="font-weight:650">${money(D.skipped.reduce((s,w)=>s+w.price,0))} kept</span></div>`:''}
    ${D.bmonths?`<div class="lg"><span>🎯</span><span class="n">Stayed within budget</span><span style="font-weight:650">${D.bmonths.ok} of ${D.bmonths.n} months</span></div>`:''}
-   ${D.lent?`<div class="lg"><span>🤝</span><span class="n">Paid first for others</span><span style="font-weight:650">${money(D.lent)}</span></div>`:''}</div>`:''}
-  ${D.inc.length?`<div class="card"><div class="card-h"><h3>Where money came from</h3></div>${D.inc.slice(0,6).map(x=>`<div class="lg"><span>${x.c?x.c.emoji:''}</span><span class="n">${esc(x.c?x.c.name:'Other')}</span><span class="pos" style="font-weight:650">${money(x.v)}</span></div>`).join('')}</div>`:''}
+   ${D.lent?`<div class="lg"><span>🤝</span><span class="n">Paid first for others</span><span style="font-weight:650">${money(D.lent)}</span></div>`:''}</div>
   <p class="foot">Pay First, Pay back and Claims are left out of spending and income here, since that money wasn’t really yours.${partial?' The year isn’t over yet, so the numbers are still growing.':''}</p>`}
 function yearShareText(y){const D=yearData(y),T=D.T,saved=round2(T.i-T.e);const top=D.cats.slice(0,3).map(x=>`${x.c?x.c.emoji+' '+x.c.name:'Other'} ${money(x.v)}`).join(', ');
   return`My ${y} with Pocketbook\nSpent ${money(T.e)} · earned ${money(T.i)} · saved ${money(saved)}${T.i>0?` (${Math.round(saved/T.i*100)}%)`:''}\nTop: ${top}${D.top[0]?`\nMost logged: ${D.top[0].name} × ${D.top[0].n}`:''}${D.skipped.length?`\nWishlist: skipped ${D.skipped.length}, kept ${money(D.skipped.reduce((s,w)=>s+w.price,0))}`:''}`}
