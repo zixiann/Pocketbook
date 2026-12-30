@@ -181,7 +181,7 @@ body.shielded::after{content:'';position:fixed;inset:0;z-index:9998;background:v
 <div id="toast" role="status"></div>
 <script>
 'use strict';
-const APP_VERSION='42';
+const APP_VERSION='43';
 /* ---------- helpers ---------- */
 const $=(s,r=document)=>r.querySelector(s), $$=(s,r=document)=>[...r.querySelectorAll(s)];
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -335,7 +335,7 @@ function vHome(){const mk=curMonth(),L=monthTx(mk),T=totals(L),cmp=compareMonth(
   const B=on('sync')?budgetMonth(mk):null,ready=!on('wish')?0:S.wish.filter(w=>wishState(w)==='ready').length,waiting=S.wish.filter(w=>wishState(w)==='waiting').length;
   const tab=(k,ic,l,sub,dot)=>`<button class="htab ${ht===k?'on':''}" data-act="hometab" data-v="${k}">${dot?`<span class="hdot">${dot}</span>`:''}<span class="hic">${ic}</span><b>${l}</b><small>${sub}</small></button>`;
   const tabs=`<div class="htabs">${tab('overview','📊','Overview',`${money(T.e)} spent`)}${showB?tab('budget','🎯',on('sync')?'Budget':'Plan',B&&B.bud>0?(B.left<0?`${money(-B.left)} over`:`${money(B.left)} left`):on('safe')?'Safe to spend':ready?`${ready} to decide`:'Wishlist',ready||''):''}${!on('inv')?'':(()=>{const has=S.accounts.some(a=>a.type==='investment'),nv=has?round2(invStats().reduce((s,x)=>s+x.net,0)):0;return tab('invest','📈','Invest',has?`${wDol(nv)} invested`:'Set up')})()}</div>`;
-  const tabsOut=(showB||on('inv'))?tabs:'';let body='';
+  const tabsOut=(showB||on('inv'))&&(S.settings.onboarded||S.txns.length)?tabs:'';let body='';
   if(ht==='overview')body=`<div class="row2"><div class="stat exp"><div class="l">Expenses</div><div class="v">${money(T.e)}</div><div class="s">This month${arrow}</div></div>
    <div class="stat inc"><div class="l">Income</div><div class="v">${money(T.i)}</div><div class="s">This month</div></div></div>
    <div class="card"><div class="card-h"><h3>Spending overview</h3><span class="pill">${MON[+mk.slice(5)-1]} ${mk.slice(0,4)}</span></div>
@@ -2347,7 +2347,7 @@ document.addEventListener('input',onField);document.addEventListener('change',on
  favChips=g('fav',favChips,'');tagChips=g('tags',tagChips,'');tagHomeCard=g('tags',tagHomeCard,'');
  personField=g('owe',personField,'');oweHomeCard=g('owe',oweHomeCard,'');
  cardHomeCard=g('cards',cardHomeCard,'');cardPanel=g('cards',cardPanel,'');cardDueSoon=g('cards',cardDueSoon,()=>[]);
- checkinHomeCard=g('checkin',checkinHomeCard,'');ckDue=g('checkin',ckDue,false);nudgeHomeCard=g('nudges',nudgeHomeCard,'');
+ checkinHomeCard=g('checkin',checkinHomeCard,'');{const cd=ckDue;ckDue=()=>on('checkin')&&S.txns.length>0&&cd()}nudgeHomeCard=g('nudges',nudgeHomeCard,'');
  closeHomeCard=g('close',closeHomeCard,'');yearHomeCard=g('year',yearHomeCard,'');safeHomeCard=g('safe',safeHomeCard,'');
  invHomeCard=g('inv',invHomeCard,'');invFromField=g('inv',invFromField,'');fxLine=g('fx',fxLine,'');
  budgetHomeCard=g('sync',budgetHomeCard,'');budgetAuto=g('sync',budgetAuto,undefined);syncAuto=g('sync',syncAuto,undefined);driveAuto=g('sync',driveAuto,undefined);
