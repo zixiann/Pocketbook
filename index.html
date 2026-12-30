@@ -181,7 +181,7 @@ body.shielded::after{content:'';position:fixed;inset:0;z-index:9998;background:v
 <div id="toast" role="status"></div>
 <script>
 'use strict';
-const APP_VERSION='36';
+const APP_VERSION='37';
 /* ---------- helpers ---------- */
 const $=(s,r=document)=>r.querySelector(s), $$=(s,r=document)=>[...r.querySelectorAll(s)];
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -274,11 +274,11 @@ const UI={tab:'home',txMonth:curMonth(),txType:'all',q:'',searching:false,fAcc:'
 /* ---------- pieces ---------- */
 function catSlices(cats,max=5){const top=cats.slice(0,max).map(x=>({name:x.c?x.c.name:'Uncategorised',emoji:x.c?x.c.emoji:'❔',color:x.c?x.c.color:'#D9CFC3',v:x.v}));
   const rest=cats.slice(max).reduce((s,x)=>s+x.v,0);if(rest>0)top.push({name:'Others',emoji:'',color:'#D9CFC3',v:round2(rest)});return top}
-function donut(parts,total,label,size=140){const r=52,C=2*Math.PI*r;let off=0;
+function donut(parts,total,label,size=140,amtText){const r=52,C=2*Math.PI*r;let off=0;const at=amtText||money(total),afs=Math.min(15,Math.floor(66/[...at].reduce((w,ch)=>w+(/[,.]/.test(ch)?0.3:0.6),0)*10)/10);
   const segs=parts.filter(p=>p.v>0).map(p=>{const full=p.v/total*C,len=Math.max(full-(parts.length>1?1.5:0),0.5);
     const s=`<circle r="${r}" cx="70" cy="70" fill="none" stroke="${p.color}" stroke-width="22" stroke-dasharray="${len} ${C-len}" stroke-dashoffset="${-off}" transform="rotate(-90 70 70)"/>`;off+=full;return s}).join('');
-  return`<svg viewBox="0 0 140 140" width="${size}" height="${size}" style="flex:none"><circle r="${r}" cx="70" cy="70" fill="none" stroke="#F3E6D6" stroke-width="22"/>${segs}<text x="70" y="70" text-anchor="middle" class="d-amt">${esc(money(total))}</text><text x="70" y="86" text-anchor="middle" class="d-lbl">${label}</text></svg>`}
-function legend(parts,total){return`<div class="legend">${parts.map(p=>`<div class="lg"><span class="dot" style="background:${p.color}"></span><span class="n">${p.emoji?p.emoji+' ':''}${esc(p.name)}</span><span class="a">${money(p.v)}</span><span class="p">${Math.round(p.v/total*100)}%</span></div>`).join('')}</div>`}
+  return`<svg viewBox="0 0 140 140" width="${size}" height="${size}" style="flex:none"><circle r="${r}" cx="70" cy="70" fill="none" stroke="#F3E6D6" stroke-width="22"/>${segs}<text x="70" y="70" text-anchor="middle" class="d-amt" style="font-size:${afs}px">${esc(at)}</text><text x="70" y="86" text-anchor="middle" class="d-lbl">${label}</text></svg>`}
+function legend(parts,total,fmt){return`<div class="legend">${parts.map(p=>`<div class="lg"><span class="dot" style="background:${p.color}"></span><span class="n">${p.emoji?p.emoji+' ':''}${esc(p.name)}</span><span class="a">${(fmt||money)(p.v)}</span><span class="p">${Math.round(p.v/total*100)}%</span></div>`).join('')}</div>`}
 function txRow(t,ctx){const a=accById(t.accountId);let icon,bg,name,sub,sign,cls=t.type;
   if(t.type==='invest'){const to=accById(t.toAccountId),fp=isPort(a),tp=isPort(to),out=fp&&!tp;icon=out?'↩️':'📈';bg='#EEEAFB';cls='invest';
     name=t.note||(out?'Withdrawn':fp&&tp?'Moved between investments':'Invested');
@@ -633,7 +633,7 @@ function vInv(){const X=invStats(),now=new Date(),y=UI.invYear||now.getFullYear(
     :`<p class="hint" style="margin:0">No recurring investments yet. Open any Invest entry and tap “🔁 Make this recurring” to plan a monthly top-up.</p>`}
    ${ty.in?`<div style="margin-top:12px"><div class="sub" style="display:flex;justify-content:space-between"><span>This year: 🔁 Regular ${money(ty.reg)}</span><span>⚡ One-off ${money(ty.one)}</span></div><div class="bar" style="height:8px"><i style="width:${ty.reg/ty.in*100}%;background:#6B57C9"></i></div></div>`:''}</div>
   <div class="card"><div class="card-h"><h3>Your streams</h3></div>
-   ${parts.length?`<div class="ov-wrap">${donut(parts,ptot,'Invested',128)}${legend(parts,ptot)}</div>`:''}
+   ${parts.length?(()=>{const sp=parts.slice().sort((a,b)=>b.v-a.v),w=v=>v>=1000?'$'+Math.round(v).toLocaleString('en-SG'):money(v);return`<div class="ov-wrap">${donut(sp,ptot,'Invested',128,w(ptot))}${legend(sp,ptot,w)}</div>`})():''}
    <div class="list" style="margin-top:6px">${X.map(x=>`<button class="lrow" data-act="invs" data-id="${x.a.id}"><span class="ic sm" style="background:${invColor(x.a)}33">${x.a.emoji}</span><span>${esc(x.a.name)}${x.a.archived?' <small style="display:inline">(archived)</small>':''}<small>${ptot>0&&x.net>0?Math.round(x.net/ptot*100)+'% · ':''}${x.last?'last top-up '+dayLabel(x.last.slice(0,10)):'no top-ups yet'}${x.val?` · value ${money(x.val.v)} (${sg(x.gain)})`:''}</small></span><b>${money(x.net)}</b></button>`).join('')}</div></div>
   <div class="card"><div class="card-h"><h3>By month</h3><div class="mnav" style="margin:0;padding:2px"><button data-act="invyear" data-d="-1" aria-label="Previous year">‹</button><b style="padding:0 6px">${y}</b><button data-act="invyear" data-d="1" aria-label="Next year">›</button></div></div>
    ${yr.in||yr.out?`${invBars(X,y)}<div class="sub" style="text-align:center;margin:2px 0 10px">Put in ${money(yr.in)}${yr.out?` · taken out ${money(yr.out)}`:''} · net ${sg(yr.net)}</div>
