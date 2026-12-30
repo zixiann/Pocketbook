@@ -181,7 +181,7 @@ body.shielded::after{content:'';position:fixed;inset:0;z-index:9998;background:v
 <div id="toast" role="status"></div>
 <script>
 'use strict';
-const APP_VERSION='37';
+const APP_VERSION='38';
 /* ---------- helpers ---------- */
 const $=(s,r=document)=>r.querySelector(s), $$=(s,r=document)=>[...r.querySelectorAll(s)];
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -287,7 +287,7 @@ function txRow(t,ctx){const a=accById(t.accountId);let icon,bg,name,sub,sign,cls
   else if(t.type==='transfer'){const to=accById(t.toAccountId);icon='🔁';bg='#E8EEF6';name=t.note||'Transfer';sub=`${a?a.name:'?'} → ${to?to.name:'?'}`;
     sign=ctx?(ctx===t.toAccountId?'+':'-'):'';if(ctx)cls=ctx===t.toAccountId?'income':'expense'}
   else{const c=catById(t.categoryId);icon=c?c.emoji:'❔';bg=c?c.color+'55':'#EEE';name=c?c.name:'Uncategorised';
-    sub=[t.fx?fmtCur(t.fx.amt,t.fx.cur):'',t.note,t.sub,t.owedBy?'for '+t.owedBy:'',t.fromPerson?'from '+t.fromPerson:'',...(t.tags||[]).map(id=>{const g=tagById(id);return g?(g.emoji||'🏷️')+' '+g.name:''})].filter(Boolean).join(' · ')||(a?a.name:'');sign=t.type==='expense'?'-':'+'}
+    sub=[t.fx?fmtCur(t.fx.amt,t.fx.cur):'',t.note,t.sub,t.owedBy?'for '+t.owedBy:'',t.fromPerson?'from '+t.fromPerson:'',t.invFrom&&accById(t.invFrom)?'📈 '+accById(t.invFrom).name:'',...(t.tags||[]).map(id=>{const g=tagById(id);return g?(g.emoji||'🏷️')+' '+g.name:''})].filter(Boolean).join(' · ')||(a?a.name:'');sign=t.type==='expense'?'-':'+'}
   return`<button class="tx" data-act="txedit" data-id="${t.id}"><span class="ic" style="background:${bg}">${icon}</span><span class="m"><div class="t1">${esc(name)}</div><div class="t2">${esc(sub)}</div></span><span class="r"><div class="amt ${cls}">${sign}${esc(money(t.amount))}</div><div class="t2">${time12(t.date)}</div></span></button>`}
 function grouped(L,ctx){if(!L.length)return'';let out='',i=0;
   while(i<L.length){const d=L[i].date.slice(0,10);const g=[];while(i<L.length&&L[i].date.slice(0,10)===d)g.push(L[i++]);
@@ -305,11 +305,11 @@ function banners(){let h='';const st=S.settings;
   return h}
 function vHome(){const mk=curMonth(),L=monthTx(mk),T=totals(L),cmp=compareMonth(mk);
   const bal=balances(),act=S.accounts.filter(a=>!a.archived),net=round2(act.reduce((s,a)=>s+(bal[a.id]||0),0));
-  const cats=byCategory(L),parts=catSlices(cats),ht=UI.homeTab||'overview';
+  const cats=byCategory(L),parts=catSlices(cats),ht=UI.homeTab==='wish'?'budget':(UI.homeTab||'overview');
   const arrow=cmp.pct==null?'':cmp.pct>0?` <span class="neg">▲ ${Math.round(cmp.pct)}%</span>`:` <span class="pos">▼ ${Math.round(-cmp.pct)}%</span>`;
   const B=budgetMonth(mk),ready=S.wish.filter(w=>wishState(w)==='ready').length,waiting=S.wish.filter(w=>wishState(w)==='waiting').length;
   const tab=(k,ic,l,sub,dot)=>`<button class="htab ${ht===k?'on':''}" data-act="hometab" data-v="${k}">${dot?`<span class="hdot">${dot}</span>`:''}<span class="hic">${ic}</span><b>${l}</b><small>${sub}</small></button>`;
-  const tabs=`<div class="htabs">${tab('overview','📊','Overview',`${money(T.e)} spent`)}${tab('budget','🎯','Budget',B&&B.bud>0?(B.left<0?`${money(-B.left)} over`:`${money(B.left)} left`):'Safe to spend')}${tab('wish','🛍️','Wishlist',ready?`${ready} to decide`:waiting?`${waiting} waiting`:'Add an item',ready||'')}</div>`;
+  const tabs=`<div class="htabs">${tab('overview','📊','Overview',`${money(T.e)} spent`)}${tab('budget','🎯','Budget',B&&B.bud>0?(B.left<0?`${money(-B.left)} over`:`${money(B.left)} left`):'Safe to spend',ready||'')}${(()=>{const has=S.accounts.some(a=>a.type==='investment'),nv=has?round2(invStats().reduce((s,x)=>s+x.net,0)):0;return tab('invest','📈','Investments',has?`${wDol(nv)} invested`:'Set up')})()}</div>`;
   let body='';
   if(ht==='overview')body=`<div class="row2"><div class="stat exp"><div class="l">Expenses</div><div class="v">${money(T.e)}</div><div class="s">This month${arrow}</div></div>
    <div class="stat inc"><div class="l">Income</div><div class="v">${money(T.i)}</div><div class="s">This month</div></div></div>
@@ -318,13 +318,13 @@ function vHome(){const mk=curMonth(),L=monthTx(mk),T=totals(L),cmp=compareMonth(
    <div class="card"><div class="card-h"><h3>Recent transactions</h3><button class="link" data-act="tab" data-tab="tx">View all</button></div>
    ${S.txns.length?`<div class="list">${S.txns.slice(0,5).map(t=>txRow(t)).join('')}</div>`:'<div class="empty">Nothing here yet.</div>'}</div>
    <button class="card balcard" data-act="tab" data-tab="acc"><span><div class="sub">Total balance · ${act.length} account${act.length===1?'':'s'}</div><div class="v ${net<0?'neg':''}">${money(net)}</div></span><span class="link">›</span></button>`;
-  else if(ht==='budget'){const bc=budgetHomeCard();body=`${bc||`<div class="card"><div class="card-h"><h3>Budgets</h3></div><div class="sub" style="line-height:1.5">${S.settings.sync&&S.settings.sync.layout?'No budgets from your sheet yet.':'Connect Google Sheets sync (Settings) to bring in your budgets from the Budget Tracker.'}</div></div>`}${safeHomeCard()}`}
-  else body=wishHomeCard();
+  else if(ht==='budget'){const bc=budgetHomeCard();body=`${bc||`<div class="card"><div class="card-h"><h3>Budgets</h3></div><div class="sub" style="line-height:1.5">${S.settings.sync&&S.settings.sync.layout?'No budgets from your sheet yet.':'Connect Google Sheets sync (Settings) to bring in your budgets from the Budget Tracker.'}</div></div>`}${wishHomeCard()}${safeHomeCard()}`}
+  else body=invHomeTab();
   return`<div class="top"><div><h1>${S.settings.name?`Hi, ${esc(S.settings.name)}!`:'Hi there!'} 👋</h1><div class="sub">Let’s manage your money</div></div><button class="iconbtn" data-act="settings" aria-label="Settings">⚙️</button></div>
   ${banners()}${closeHomeCard()}${yearHomeCard()}${cardHomeCard()}${recurHomeCard()}${checkinHomeCard()}${nudgeHomeCard()}${tagHomeCard()}${oweHomeCard()}
   ${tabs}${body}`}
 function searchText(t){const c=catById(t.categoryId),a=accById(t.accountId),b=accById(t.toAccountId);
-  return[t.fx?t.fx.cur:'',t.owedBy,t.fromPerson,...(t.tags||[]).map(id=>tagById(id)?.name||''),t.note,t.desc,t.sub,c&&c.name,a&&a.name,b&&b.name,t.amount.toFixed(2),LBL[t.type]].join(' ').toLowerCase()}
+  return[t.fx?t.fx.cur:'',t.owedBy,t.fromPerson,t.invFrom?accById(t.invFrom)?.name||'':'',...(t.tags||[]).map(id=>tagById(id)?.name||''),t.note,t.desc,t.sub,c&&c.name,a&&a.name,b&&b.name,t.amount.toFixed(2),LBL[t.type]].join(' ').toLowerCase()}
 function txFiltered(){let L=S.txns;const q=UI.q.trim().toLowerCase();
   if(!q&&!UI.fTag)L=L.filter(t=>t.date.startsWith(UI.txMonth));if(UI.fTag)L=L.filter(t=>t.tags&&t.tags.includes(UI.fTag));if(UI.txType!=='all')L=L.filter(t=>t.type===UI.txType);
   if(UI.fAcc)L=L.filter(t=>t.accountId===UI.fAcc||t.toAccountId===UI.fAcc);if(UI.fCat)L=L.filter(t=>t.categoryId===UI.fCat);if(UI.fCat&&UI.fSub!=null&&UI.fSub!=='*')L=L.filter(t=>(t.sub||'')===UI.fSub);
@@ -441,7 +441,7 @@ function drawTx(){const b=$('.txsheet .body');if(!b)return;const cats=S.categori
   ${mv(F.type)?moveFields(accs,opts)
   :`<label class="f">Category</label><div class="cats">${cats.map(x=>`<button class="cat ${x.id===F.categoryId?'on':''}" data-act="fcat" data-id="${x.id}"><span class="e" style="background:${x.color}55">${x.emoji}</span>${esc(x.name).replace(/\//g,'/<wbr>')}</button>`).join('')}</div>
    ${c?`<label class="f">Subcategory <span class="opt">(optional)</span></label><div class="chips">${c.subs.map(s=>`<button class="chip ${F.sub===s?'on':''}" data-act="fsub" data-v="${esc(s)}">${esc(s)}</button>`).join('')}<button class="chip add" data-act="fsubadd">＋ New</button></div>`:''}
-   <label class="f">Account</label><select class="in" data-in="accountId">${opts(F.accountId)}</select>${personField()}`}
+   <label class="f">Account</label><select class="in" data-in="accountId">${opts(F.accountId)}</select>${personField()}${invFromField()}`}
   <label class="f">Date and time</label><input class="in" type="datetime-local" data-in="date" value="${esc(F.date)}">
   ${tagChips()}
   <label class="f">Note</label><div class="acwrap"><div id="note-ac" class="acbox" hidden></div><input class="in" data-in="note" spellcheck="false" enterkeyhint="done" placeholder="${F.type==='income'?'Freelance work':mv(F.type)?'Top up':'Burger King'}" value="${esc(F.note)}" autocomplete="off"></div>
@@ -485,6 +485,7 @@ function saveTx(){const err=m=>{$('#f-err').textContent=m};
   if(useFx){const n=parseFloat(String(F.amountStr).replace(/[^0-9.]/g,''));t.fx={cur:F.fxCur,amt:+n.toFixed(curDigits(F.fxCur)),rate:t.amount/n,fee:F.fxLast==='sgd'?0:(t.type==='expense'?accFee(F.accountId):0)}}
   if(t.type==='expense'&&(F.owedBy||'').trim()){t.owedBy=F.owedBy.trim();if(F.owedOff)t.owedOff=F.owedOff}
   if(t.type==='income'&&(F.fromPerson||'').trim())t.fromPerson=F.fromPerson.trim();
+  if(t.type==='income'&&F.invFrom&&isPort(accById(F.invFrom))&&!isPort(accById(t.accountId)))t.invFrom=F.invFrom;
   let omsg='';if(F.iouId){const o=S.iou.find(x=>x.id===F.iouId);if(o){o.paid=true;o.paidAt=Date.now();o.txId=t.id;omsg=`Paid back ${o.person} ✓`}}
   if(t.owedBy&&!F.id)omsg=omsg||`${t.owedBy} owes you ${money(t.amount)}`;
   if(t.fromPerson){const pp=owedLedger().find(x=>pkey(x.name)===pkey(t.fromPerson));omsg=omsg||(pp?`${t.fromPerson} now owes ${money(Math.max(0,pp.left-(S.txns.some(x=>x.id===t.id)?0:t.amount)))}`:'')}
@@ -577,13 +578,15 @@ const invColor=a=>INV_COL[Math.max(0,portList().indexOf(a))%INV_COL.length];
 const lastVal=a=>a&&a.vals&&a.vals.length?a.vals[a.vals.length-1]:null;
 function netAt(a,d){let n=a.opening||0;for(const t of S.txns){if(t.type!=='invest'||t.date.slice(0,10)>d)continue;if(t.toAccountId===a.id)n+=t.amount;if(t.accountId===a.id)n-=t.amount}return round2(n)}
 /* each investment account: what went in and out, and when */
+/* income that counts as an investment's return: paid into the investment account, or tagged "from which investment" */
+function retStream(t){if(t.type!=='income')return null;const a=accById(t.accountId);if(isPort(a))return a.id;const f=accById(t.invFrom);return isPort(f)?f.id:null}
 function invStats(){const P=portList(),st={};
   for(const a of P)st[a.id]={a,start:round2(a.opening||0),in:0,out:0,reg:0,one:0,ret:0,fees:0,last:null,mo:{},moIn:{}};
   for(const t of S.txns){const mk=t.date.slice(0,7);
     if(t.type==='invest'){const ti=st[t.toAccountId],fo=st[t.accountId];
       if(ti){ti.in+=t.amount;ti.mo[mk]=(ti.mo[mk]||0)+t.amount;ti.moIn[mk]=(ti.moIn[mk]||0)+t.amount;if(!fo){if(t.plan==='regular')ti.reg+=t.amount;else ti.one+=t.amount}if(!ti.last||t.date>ti.last)ti.last=t.date}
       if(fo){fo.out+=t.amount;fo.mo[mk]=(fo.mo[mk]||0)-t.amount}}
-    else if(t.type==='income'&&st[t.accountId])st[t.accountId].ret+=t.amount;
+    else if(t.type==='income'){const k=retStream(t);if(k&&st[k])st[k].ret+=t.amount}
     else if(t.type==='expense'&&st[t.accountId])st[t.accountId].fees+=t.amount}
   return P.map(a=>{const x=st[a.id];x.net=round2(x.start+x.in-x.out);for(const k of['in','out','reg','one','ret','fees'])x[k]=round2(x[k]);
     const v=lastVal(a);if(v){x.val=v;x.gain=round2(v.v-netAt(a,v.d))}return x})}
@@ -595,7 +598,25 @@ function invRecurring(){const t=today10();return S.recur.filter(r=>r.type==='inv
   .map(r=>({r,mo:round2(monthlyEq(r)),next:nextOcc(r,t>(r.from||r.start)?t:(r.from||r.start))})).sort((a,b)=>(a.next||'z')<(b.next||'z')?-1:1)}
 const convOK=t=>t.type==='transfer'&&isPort(accById(t.accountId))!==isPort(accById(t.toAccountId))&&!!accById(t.accountId)&&!!accById(t.toAccountId);
 function invHomeCard(){const P=portList();if(!S.accounts.some(a=>a.type==='investment'))return'';const X=invStats(),net=round2(X.reduce((s,x)=>s+x.net,0)),m=invOutside(monthTx(curMonth()));
-  return`<button class="card balcard" data-act="invopen" style="border-color:#DCD5F5"><span><div class="sub">📈 Investments · ${P.length} stream${P.length===1?'':'s'}</div><div class="v">${money(net)} <span class="sub" style="font-weight:400">invested</span></div><div class="sub">${m.net?`${m.net>0?'+':'−'}${money(Math.abs(m.net))} this month`:'Nothing invested this month yet'}</div></span><span class="link">›</span></button>`}
+  return`<button class="card balcard" data-act="invopen" data-from="acc" style="border-color:#DCD5F5"><span><div class="sub">📈 Investments · ${P.length} stream${P.length===1?'':'s'}</div><div class="v">${money(net)} <span class="sub" style="font-weight:400">invested</span></div><div class="sub">${m.net?`${m.net>0?'+':'−'}${money(Math.abs(m.net))} this month`:'Nothing invested this month yet'}</div></span><span class="link">›</span></button>`}
+const wDol=v=>v>=1000?'$'+Math.round(v).toLocaleString('en-SG'):money(v);
+function invDonut(X){const sp=X.filter(x=>x.net>0).map(x=>({name:x.a.name,emoji:x.a.emoji,color:invColor(x.a),v:x.net})).sort((a,b)=>b.v-a.v),tot=round2(sp.reduce((s,p)=>s+p.v,0));
+  return sp.length?`<div class="ov-wrap">${donut(sp,tot,'Invested',128,wDol(tot))}${legend(sp,tot,wDol)}</div>`:''}
+/* Home → 📈 Investments sub-tab */
+function invHomeTab(){const sg=v=>(v>0?'+':v<0?'−':'')+money(Math.abs(v));
+  if(!S.accounts.some(a=>a.type==='investment'))return`<div class="card"><div class="card-h"><h3>📈 Investments</h3></div><div class="sub" style="line-height:1.55">Add an account with the type <b>Investment</b> (Endowus, Syfe, IBKR, SSBs, fixed deposits…), then log money going in or out with the <b>Invest</b> type.</div><button class="btn sm" style="margin-top:12px" data-act="accnewinv">＋ Add an investment account</button></div>`;
+  const X=invStats(),now=new Date(),net=round2(X.reduce((s,x)=>s+x.net,0)),tm=invOutside(monthTx(curMonth())),ty=invOutside(S.txns.filter(t=>t.date.startsWith(now.getFullYear()+'-')));
+  const wv=X.filter(x=>x.val),value=round2(X.reduce((s,x)=>s+(x.val?x.val.v:x.net),0)),gain=round2(wv.reduce((s,x)=>s+x.gain,0));
+  const rec=invRecurring(),recMo=round2(rec.reduce((s,x)=>s+x.mo,0)),R=S.txns.filter(t=>retStream(t)&&t.date.startsWith(now.getFullYear()+'-')),ret=round2(R.reduce((s,t)=>s+t.amount,0));
+  const recent=S.txns.filter(t=>t.type==='invest'||retStream(t)).slice(0,4);
+  return`<div class="card"><div class="card-h"><h3>📈 Investments</h3><button class="link" data-act="invopen" data-from="home">View all</button></div>
+   <div class="sub">Net invested</div><div class="big">${money(net)}</div>
+   <div class="sub">This month <b style="color:var(--text)">${sg(tm.net)}</b> · This year <b style="color:var(--text)">${sg(ty.net)}</b></div>
+   ${recMo||ret?`<div class="sub" style="margin-top:4px">${recMo?`🔁 ${money(recMo)} / mo regular`:''}${recMo&&ret?' · ':''}${ret?`💰 ${money(ret)} returns this year`:''}</div>`:''}
+   ${wv.length?`<div class="sumrow" style="margin-top:12px;border-top:1px solid var(--line);padding-top:10px"><div><div class="l">Current value</div><div class="v">${money(value)}</div></div><div><div class="l">Gain / loss</div><div class="v ${gain<0?'neg':'pos'}">${sg(gain)}</div></div></div>`:''}
+   <div class="row2"><button class="btn sm" data-act="invadd" data-v="in">📈 Invest</button><button class="btn ghost sm" data-act="invadd" data-v="out">↩️ Withdraw</button></div></div>
+  ${net>0?`<div class="card"><div class="card-h"><h3>Your streams</h3><button class="link" data-act="invopen" data-from="home">Details</button></div>${invDonut(X)}</div>`:''}
+  ${recent.length?`<div class="card"><div class="card-h"><h3>Recent</h3></div><div class="list">${recent.map(t=>txRow(t)).join('')}</div></div>`:''}`}
 function invBars(X,y){const W=320,H=160,T=16,B=22,bw=17,gap=(W-12*bw)/13;const tot=[];for(let m=1;m<=12;m++){const k=`${y}-${pad(m)}`;tot.push(X.reduce((s,x)=>s+(x.moIn[k]||0),0))}
   const max=Math.max(...tot,1);let g='';
   for(let m=1;m<=12;m++){const k=`${y}-${pad(m)}`,x0=gap+(m-1)*(bw+gap);let y0=H-B;
@@ -608,7 +629,7 @@ function netBars(vals,labels,color){const W=320,H=150,T=16,B=22,n=vals.length,bw
   vals.forEach((v,i)=>{const x=gap+i*(bw+gap),h=Math.abs(v)*sc;if(v)g+=`<rect x="${x}" y="${v>0?zero-h:zero}" width="${bw}" height="${Math.max(h,1)}" rx="3" fill="${v>0?color:'#E8746C'}"/>`;
     g+=`<text x="${x+bw/2}" y="${H-6}" text-anchor="middle" class="ax">${labels[i]}</text>`});
   return`<div class="chart-wrap"><svg viewBox="0 0 ${W} ${H}">${g}</svg></div>`}
-function vInv(){const X=invStats(),now=new Date(),y=UI.invYear||now.getFullYear(),back=`<button class="link" data-act="tab" data-tab="acc" style="padding:4px 0;margin-top:2px">‹ Accounts</button>`;
+function vInv(){const X=invStats(),now=new Date(),y=UI.invYear||now.getFullYear(),back=UI.invBack==='home'?`<button class="link" data-act="hometab" data-v="invest" style="padding:4px 0;margin-top:2px">‹ Home</button>`:`<button class="link" data-act="tab" data-tab="acc" style="padding:4px 0;margin-top:2px">‹ Accounts</button>`;
   const top=`<div class="top"><div><h1 style="margin-top:0">Investments</h1><div class="sub">What you’ve put into each stream</div></div></div>`;
   const conv=S.txns.filter(convOK).length;
   if(!X.length)return`${back}${top}<div class="card"><div class="sub" style="line-height:1.55">Any account with the type <b>Investment</b> (Endowus, Syfe, IBKR, SSBs, fixed deposits…) shows up here as a stream. Log money going in or out with the <b>Invest</b> type in Add transaction.</div><button class="btn" data-act="accnewinv">＋ Add an investment account</button></div>${S.accounts.some(a=>a.type==='investment')?'<button class="btn ghost" data-act="invaccs">Which accounts count</button>':''}`;
@@ -624,6 +645,7 @@ function vInv(){const X=invStats(),now=new Date(),y=UI.invYear||now.getFullYear(
   return`${back}${top}
   <div class="card"><div class="sub">Net invested</div><div class="big">${money(net)}</div>
    <div class="sub">This year <b style="color:var(--text)">${sg(ty.net)}</b> · This month <b style="color:var(--text)">${sg(tm.net)}</b></div>
+   ${(()=>{const R=S.txns.filter(t=>retStream(t)),ra=round2(R.reduce((s2,t)=>s2+t.amount,0)),ryr=round2(R.filter(t=>t.date.startsWith(now.getFullYear()+'-')).reduce((s2,t)=>s2+t.amount,0));return ra?`<div class="sub" style="margin-top:4px">💰 Returns received <b class="pos">${money(ra)}</b>${ryr&&ryr!==ra?` · ${money(ryr)} this year`:''}</div>`:''})()}
    ${wv.length?`<div class="sumrow" style="margin-top:12px;border-top:1px solid var(--line);padding-top:10px"><div><div class="l">Current value</div><div class="v">${money(value)}</div></div><div><div class="l">Gain / loss</div><div class="v ${gain<0?'neg':'pos'}">${sg(gain)}</div></div><div><div class="l">Return</div><div class="v ${gain<0?'neg':'pos'}">${gBase>0?(gain>=0?'+':'')+(gain/gBase*100).toFixed(1)+'%':'–'}</div></div></div>
     <p class="hint" style="text-align:center">${wv.length<X.length?`Values known for ${wv.length} of ${X.length} streams; the rest count at the amount invested. `:''}Values from your last update.</p>`:''}
    <div class="row2"><button class="btn sm" data-act="invadd" data-v="in">📈 Invest</button><button class="btn ghost sm" data-act="invadd" data-v="out">↩️ Withdraw</button></div></div>
@@ -633,7 +655,7 @@ function vInv(){const X=invStats(),now=new Date(),y=UI.invYear||now.getFullYear(
     :`<p class="hint" style="margin:0">No recurring investments yet. Open any Invest entry and tap “🔁 Make this recurring” to plan a monthly top-up.</p>`}
    ${ty.in?`<div style="margin-top:12px"><div class="sub" style="display:flex;justify-content:space-between"><span>This year: 🔁 Regular ${money(ty.reg)}</span><span>⚡ One-off ${money(ty.one)}</span></div><div class="bar" style="height:8px"><i style="width:${ty.reg/ty.in*100}%;background:#6B57C9"></i></div></div>`:''}</div>
   <div class="card"><div class="card-h"><h3>Your streams</h3></div>
-   ${parts.length?(()=>{const sp=parts.slice().sort((a,b)=>b.v-a.v),w=v=>v>=1000?'$'+Math.round(v).toLocaleString('en-SG'):money(v);return`<div class="ov-wrap">${donut(sp,ptot,'Invested',128,w(ptot))}${legend(sp,ptot,w)}</div>`})():''}
+   ${invDonut(X)}
    <div class="list" style="margin-top:6px">${X.map(x=>`<button class="lrow" data-act="invs" data-id="${x.a.id}"><span class="ic sm" style="background:${invColor(x.a)}33">${x.a.emoji}</span><span>${esc(x.a.name)}${x.a.archived?' <small style="display:inline">(archived)</small>':''}<small>${ptot>0&&x.net>0?Math.round(x.net/ptot*100)+'% · ':''}${x.last?'last top-up '+dayLabel(x.last.slice(0,10)):'no top-ups yet'}${x.val?` · value ${money(x.val.v)} (${sg(x.gain)})`:''}</small></span><b>${money(x.net)}</b></button>`).join('')}</div></div>
   <div class="card"><div class="card-h"><h3>By month</h3><div class="mnav" style="margin:0;padding:2px"><button data-act="invyear" data-d="-1" aria-label="Previous year">‹</button><b style="padding:0 6px">${y}</b><button data-act="invyear" data-d="1" aria-label="Next year">›</button></div></div>
    ${yr.in||yr.out?`${invBars(X,y)}<div class="sub" style="text-align:center;margin:2px 0 10px">Put in ${money(yr.in)}${yr.out?` · taken out ${money(yr.out)}`:''} · net ${sg(yr.net)}</div>
@@ -644,13 +666,13 @@ function vInv(){const X=invStats(),now=new Date(),y=UI.invYear||now.getFullYear(
    <button class="lrow" data-act="invaccs"><span class="ic sm" style="background:#FFF0D6">⚙️</span><span>Which accounts count<small>Accounts with the type Investment appear automatically</small></span><i>›</i></button>
    ${conv?`<button class="lrow" data-act="invconv"><span class="ic sm" style="background:#E8EEF6">🔁</span><span>Convert past transfers<small>${conv} to review</small></span><i>›</i></button>`:''}</div>`}
 function vInvS(){const x=invStats().find(z=>z.a.id===UI.invAcc);if(!x){UI.tab='inv';return vInv()}const a=x.a,col=invColor(a),sg=v=>(v>0?'+':v<0?'−':'')+money(Math.abs(v));
-  const ms=[];for(let i=11;i>=0;i--)ms.push(shiftMonth(curMonth(),-i));const L=S.txns.filter(t=>t.accountId===a.id||t.toAccountId===a.id);
+  const ms=[];for(let i=11;i>=0;i--)ms.push(shiftMonth(curMonth(),-i));const L=S.txns.filter(t=>t.accountId===a.id||t.toAccountId===a.id||t.invFrom===a.id);
   const vals=(a.vals||[]).slice().reverse().slice(0,6);
   return`<button class="link" data-act="invopen" style="padding:4px 0;margin-top:2px">‹ Investments</button><div class="top"><div><h1 style="margin-top:0">${a.emoji} ${esc(a.name)}</h1><div class="sub">${x.last?'Last top-up '+dayLabel(x.last.slice(0,10)):'No top-ups yet'}</div></div><button class="iconbtn" data-act="accedit" data-id="${a.id}" aria-label="Edit account">✏️</button></div>
   <div class="card" style="border-color:${col}55"><div class="sub">Net invested</div><div class="big">${money(x.net)}</div>
    <div class="sumrow" style="margin-top:10px"><div><div class="l">Put in</div><div class="v">${money(x.in)}</div></div><div><div class="l">Taken out</div><div class="v">${money(x.out)}</div></div><div><div class="l">Before Pocketbook</div><div class="v">${money(x.start)}</div></div></div>
    ${x.reg||x.one?`<p class="hint" style="text-align:center">From your other accounts: 🔁 Regular ${money(x.reg)} · ⚡ One-off ${money(x.one)}</p>`:''}
-   ${x.ret||x.fees?`<p class="hint" style="text-align:center">${x.ret?`Returns paid in (dividends, interest): ${money(x.ret)}`:''}${x.ret&&x.fees?' · ':''}${x.fees?`Fees and costs: ${money(x.fees)}`:''}</p>`:''}
+   ${x.ret||x.fees?`<p class="hint" style="text-align:center">${x.ret?`Returns (interest, coupons, dividends): ${money(x.ret)}`:''}${x.ret&&x.fees?' · ':''}${x.fees?`Fees and costs: ${money(x.fees)}`:''}</p>`:''}
    <div class="row2"><button class="btn sm" data-act="invadd" data-v="in" data-id="${a.id}">📈 Invest</button><button class="btn ghost sm" data-act="invadd" data-v="out" data-id="${a.id}">↩️ Withdraw</button></div></div>
   <div class="card"><div class="card-h"><h3>Current value</h3><button class="link" data-act="invvals" data-id="${a.id}">Update</button></div>
    ${x.val?`<div class="sumrow"><div><div class="l">Value (${dayLabel(x.val.d)})</div><div class="v">${money(x.val.v)}</div></div><div><div class="l">Gain / loss</div><div class="v ${x.gain<0?'neg':'pos'}">${sg(x.gain)}</div></div><div><div class="l">Return</div><div class="v ${x.gain<0?'neg':'pos'}">${x.val.v-x.gain>0?(x.gain>=0?'+':'')+(x.gain/(x.val.v-x.gain)*100).toFixed(1)+'%':'–'}</div></div></div>
@@ -1382,6 +1404,14 @@ function openPerson(name){const p=owedLedger().find(x=>pkey(x.name)===pkey(name)
    ${p.open.length?`<div class="sec">Not paid back yet (oldest is settled first)</div><div class="card list">${p.open.map(row).join('')}</div>`:''}
    ${p.items.some(i=>i.left<=0)?`<div class="sec">Paid back</div><div class="card list">${p.items.filter(i=>i.left<=0).reverse().slice(0,15).map(row).join('')}</div>`:''}
    ${reps.length?`<div class="sec">Payments from ${esc(p.name)}</div><div class="card list">${reps.slice(0,15).map(t=>txRow(t)).join('')}</div>`:''}`,'persheet')}
+/* "From which investment?" on income: interest, coupons, dividends paid into a normal account */
+const RET_RX=/interest|dividend|coupon|yield|return/i;
+function invFromField(){if(F.type!=='income'||!F.categoryId)return'';const P=portList().filter(a=>!a.archived||a.id===F.invFrom);if(!P.length||isPort(accById(F.accountId)))return'';
+  const c=catById(F.categoryId),show=F.invFrom||F.invShow||(c&&RET_RX.test(c.name));
+  if(!show)return`<button class="link" data-act="finvshow" style="padding:10px 2px 0;font-size:13.5px">＋ This came from an investment</button>`;
+  return`<label class="f">From which investment? <span class="opt">(optional, counts as its returns)</span></label>
+   <div class="chips">${P.map(a=>`<button class="chip ${F.invFrom===a.id?'on':''}" data-act="finv" data-id="${a.id}">${a.emoji} ${esc(a.name)}</button>`).join('')}</div>
+   ${F.invFrom?`<p class="hint">Shows under ${esc(accById(F.invFrom)?.name||'')}’s returns on the Investments page. Still counts as income.</p>`:''}`}
 /* "Who for?" / "From" field inside Add transaction */
 function personField(){if(mv(F.type))return'';const pf=F.type==='expense'&&isPayFirst(F.categoryId),rp=F.type==='income'&&isRepayCat(F.categoryId);
   const show=pf||rp||F.owedShow||F.owedBy||F.fromPerson;const fld=F.type==='expense'?'owedBy':'fromPerson';
@@ -1900,7 +1930,7 @@ function vWish(){const L=S.wish,by=s=>L.filter(w=>wishState(w)===s);
     · Up to ${money(t[0].max)}: ${t[0].days} day${t[0].days==1?'':'s'}<br>· Up to ${money(t[1].max)}: ${t[1].days} days<br>· More than that: ${t[2].days} days<br>
     When the wait is over, answer four questions to unlock Buy, or skip it. Skipped items add up as money not spent.</div></div>`;
   const hist=UI.wHist==='bought'?bought:UI.wHist==='skipped'?skipped:[];
-  return`<button class="link" data-act="hometab" data-v="wish" style="padding:4px 0;margin-top:2px">‹ Home</button><div class="top"><div><h1 style="margin-top:0">Wishlist</h1><div class="sub">Sit on it before you buy it</div></div><button class="iconbtn" data-act="wishset" aria-label="Wishlist rules">⏳</button></div>
+  return`<button class="link" data-act="hometab" data-v="budget" style="padding:4px 0;margin-top:2px">‹ Home</button><div class="top"><div><h1 style="margin-top:0">Wishlist</h1><div class="sub">Sit on it before you buy it</div></div><button class="iconbtn" data-act="wishset" aria-label="Wishlist rules">⏳</button></div>
   <div class="row2"><div class="stat inc"><div class="l">Not spent</div><div class="v">${money(saved)}</div><div class="s">${skipped.length} item${skipped.length===1?'':'s'} skipped</div></div>
   <div class="stat" style="background:var(--accent-bg);color:var(--accent-t)"><div class="l">On the list</div><div class="v">${money(pending)}</div><div class="s">${ready.length+wait.length} item${ready.length+wait.length===1?'':'s'} waiting</div></div></div>
   <button class="btn" data-act="wadd">＋ Add to wishlist</button>
@@ -2021,7 +2051,7 @@ const A={
   opencat:el=>{UI.openCat=UI.openCat===el.dataset.id?null:el.dataset.id;render()},
   txedit:el=>{const t=S.txns.find(x=>x.id===el.dataset.id);if(t)openTx(t)},
   ftype:el=>{if(F.type===el.dataset.v)return;F.type=el.dataset.v;F.categoryId=null;F.sub='';if(F.type==='invest'){F.fxCur=null;invInit()}drawTx()},
-  invopen:()=>{UI.tab='inv';closeAll();render();scrollTo(0,0)},
+  invopen:el=>{if(el&&el.dataset&&el.dataset.from)UI.invBack=el.dataset.from;UI.tab='inv';closeAll();render();scrollTo(0,0)},
   invs:el=>{UI.tab='invs';UI.invAcc=el.dataset.id;render();scrollTo(0,0)},
   invyear:el=>{UI.invYear=(UI.invYear||new Date().getFullYear())+(+el.dataset.d);render()},
   invadd:el=>{if(!portList().some(a=>!a.archived)){toast('Add an investment account first');return A.accnewinv()}openTx(null);F.fxCur=null;F.type='invest';F.dir=el.dataset.v==='out'?'out':'in';F.plan='oneoff';
@@ -2039,6 +2069,7 @@ const A={
   fsubadd:()=>{const c=catById(F.categoryId);if(!c)return;const n=(prompt(`New subcategory for ${c.name}`)||'').trim();if(!n)return;
     if(!c.subs.includes(n)){c.subs.push(n);save('categories')}F.sub=n;drawTx()},
   acpick:el=>{const v=el.dataset.v,ni=$('.txsheet [data-in=note]');if(ni){ni.value=v;ni.blur()}F.note=v;const e=noteIndex().find(x=>x.text===v);
+    if(F.type==='income'&&!F.invFrom){const pv=S.txns.find(t=>t.type==='income'&&t.note===v&&t.invFrom&&isPort(accById(t.invFrom)));if(pv){F.invFrom=pv.invFrom;if(F.categoryId){const st=$('.txsheet .panel').scrollTop;drawTx();$('.txsheet .panel').scrollTop=st}}}
     if(!mv(F.type)&&!F.categoryId&&e&&catById(e.cat)){F.categoryId=e.cat;F.sub=e.sub;const st=$('.txsheet .panel').scrollTop;drawTx();$('.txsheet .panel').scrollTop=st}
     else{const i=$('.txsheet [data-in=note]');if(i)i.value=v;const b=$('#note-ac');if(b){b.hidden=true;b.innerHTML=''}}},
   subadd:()=>{const i=$$('#c-newsub').pop(),v=i.value.trim();if(!v)return;if(CE.subs.some(s=>s.toLowerCase()===v.toLowerCase())){toast('That subcategory already exists');return}CE.subs.push(v);i.value='';drawSubs()},
@@ -2122,7 +2153,7 @@ const A={
   owrecord:el=>{const name=el.dataset.p,amt=+el.dataset.amt;const rc=catLike('income',/pay ?back/)[0],cc=catLike('income',/claim/)[0];const cat=pkey(name)==='work'&&cc?cc:(rc||cc);
     closeAll();setTimeout(()=>{openTx(null);Object.assign(F,{type:'income',categoryId:cat?cat.id:null,sub:'',fromPerson:name,amountStr:String(amt),note:''});drawTx()},240)},
   owshow:()=>{F.owedShow=true;const st=$('.txsheet .panel').scrollTop;drawTx();$('.txsheet .panel').scrollTop=st;$('.txsheet [data-in=owedBy]')?.focus()},
-  fperson:el=>{F[el.dataset.f]=pkey(F[el.dataset.f])===pkey(el.dataset.v)?'':el.dataset.v;const st=$('.txsheet .panel').scrollTop;drawTx();$('.txsheet .panel').scrollTop=st},
+  finv:el=>{F.invFrom=F.invFrom===el.dataset.id?'':el.dataset.id;const st=$('.txsheet .panel').scrollTop;drawTx();$('.txsheet .panel').scrollTop=st},finvshow:()=>{F.invShow=true;drawTx()},fperson:el=>{F[el.dataset.f]=pkey(F[el.dataset.f])===pkey(el.dataset.v)?'':el.dataset.v;const st=$('.txsheet .panel').scrollTop;drawTx();$('.txsheet .panel').scrollTop=st},
   split:openSplit, spsave:saveSplit,
   spmode:el=>{SP.even=el.dataset.v==='even';drawSplit()}, spadd:()=>{SP.rows.push({name:'',amt:''});drawSplit()}, spdel:el=>{SP.rows.splice(+el.dataset.i,1);drawSplit()},
   spname:el=>{SP.rows[+el.dataset.i].name=el.dataset.v;drawSplit()},
