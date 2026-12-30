@@ -181,7 +181,18 @@ body.shielded::after{content:'';position:fixed;inset:0;z-index:9998;background:v
 <div id="toast" role="status"></div>
 <script>
 'use strict';
-const APP_VERSION='43';
+const APP_VERSION='44';
+/* what changed in each version, newest first. f = the feature an item belongs to (hidden when that feature is off) */
+const CHANGES=[
+ {v:44,d:'30 Dec 2026',items:[{t:'This pop-up: after an update, Pocketbook shows the new version and what changed. See it again in Settings → What’s new.'}]},
+ {v:43,d:'30 Dec 2026',items:[{t:'A brand-new app no longer asks you to check balances before you’ve added anything.'}]},
+ {v:42,d:'30 Dec 2026',items:[{t:'Example text removed from fields, so boxes start empty.'}]},
+ {v:41,d:'30 Dec 2026',items:[{t:'Settings → Features: switch tools on or off. Nothing is deleted.'},{t:'Settings → Home currency.'},{t:'Note and Who for start empty in Add transaction.'},{t:'A short setup for new installs.'}]},
+ {v:40,d:'30 Dec 2026',items:[{t:'The Filter button moved to the top of Transactions, next to search.'},{t:'Home tab renamed to Invest.',f:'inv'},{t:'Saved shows in a dark colour in reviews.'}]},
+ {v:39,d:'30 Dec 2026',items:[{t:'Year in review and Month-end close grouped into Spending, then Earning, saving and investing, then Habits.'},{t:'“Invested” is now “Net invested”.',f:'inv'}]},
+ {v:38,d:'30 Dec 2026',items:[{t:'Income can say which investment it came from (interest, coupons), and counts as that stream’s returns.',f:'inv'},{t:'Invest tab on Home.',f:'inv'},{t:'Wishlist moved under Budgets.',f:'wish'}]},
+ {v:37,d:'30 Dec 2026',items:[{t:'Investments chart tidied: amount fits the ring, legend sorted by size.',f:'inv'}]},
+ {v:36,d:'30 Dec 2026',items:[{t:'New Invest type and an Investments page (Accounts tab).',f:'inv'},{t:'Investments sync to your Budget Tracker.',f:'sync'}]}];
 /* ---------- helpers ---------- */
 const $=(s,r=document)=>r.querySelector(s), $$=(s,r=document)=>[...r.querySelectorAll(s)];
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -1222,7 +1233,7 @@ function doCSV(){if(!S.txns.length)return toast('No transactions to export');
 function openSettings(){const st=S.settings,li=st.lastImport;
   openSheet(head('Settings')+`<label class="f" style="margin-top:0">Your name</label><input class="in" data-set="name" value="${esc(st.name||'')}" placeholder="Shown in the greeting" autocomplete="off">
   <label class="f">Home currency</label><select class="in" id="set-cur">${HOME_LIST.map(([c,n])=>`<option value="${c}" ${c===HOME_CUR?'selected':''}>${c} · ${esc(n)}</option>`).join('')}</select>
-  <div class="card list" style="margin-top:14px"><button class="lrow" data-act="featpage"><span class="ic sm" style="background:#FFF0D6">✨</span><span>Features<small>${FEATS.filter(f=>on(f.k)).length} of ${FEATS.length} on · choose what you see</small></span><i>›</i></button></div>
+  <div class="card list" style="margin-top:14px"><button class="lrow" data-act="featpage"><span class="ic sm" style="background:#FFF0D6">✨</span><span>Features<small>${FEATS.filter(f=>on(f.k)).length} of ${FEATS.length} on · choose what you see</small></span><i>›</i></button><button class="lrow" data-act="whatsnew"><span class="ic sm" style="background:#E9F4EA">🎉</span><span>What’s new<small>Version ${APP_VERSION} · recent changes</small></span><i>›</i></button></div>
   <div class="sec">Organise</div><div class="card list"><button class="lrow" data-act="cats"><span class="ic sm" style="background:#FDECEA">🏷️</span><span>Categories and subcategories</span><i>›</i></button>${on('wish')?`<button class="lrow" data-act="wishset"><span class="ic sm" style="background:#FFF0D6">⏳</span><span>Wishlist waiting rules</span><i>›</i></button>`:''}${on('recur')?`<button class="lrow" data-act="rcpage"><span class="ic sm" style="background:#E8EEF6">🔁</span><span>Recurring transactions</span><i>›</i></button>`:''}${on('fav')?`<button class="lrow" data-act="favpage"><span class="ic sm" style="background:#FFF0D6">⭐</span><span>Quick-add favourites</span><i>›</i></button>`:''}${on('tags')?`<button class="lrow" data-act="tagspage"><span class="ic sm" style="background:#FFF0D6">🏷️</span><span>Tags for trips and events</span><i>›</i></button>`:''}${on('owe')?`<button class="lrow" data-act="owepage" data-v="in"><span class="ic sm" style="background:#E9F4EA">🤝</span><span>Money owed<small>Who owes me, and what I owe</small></span><i>›</i></button>`:''}<button class="lrow" data-act="cleanpage"><span class="ic sm" style="background:#E8EEF6">🧹</span><span>Clean up my data<small>${(n=>n?n+" thing"+(n===1?"":"s")+" to look at":"Everything looks tidy")(cleanFind().n)}</small></span><i>›</i></button>${on('checkin')?`<button class="lrow" data-act="ckset"><span class="ic sm" style="background:#E9F4EA">🧾</span><span>Balance check-ins<small>${(st.checkin&&st.checkin.freq==="off")?"Off":(st.checkin&&st.checkin.freq==="monthly")?"Monthly":"Weekly"}</small></span><i>›</i></button>`:''}</div>
   <div class="sec">Backup and restore</div><div class="card list">
    <button class="lrow" data-act="backup"><span class="ic sm" style="background:#E9F4EA">💾</span><span>Back up now<small>${st.lastBackup?'Last backup '+relDays(st.lastBackup):'Never backed up'}</small></span><i>›</i></button>
@@ -2065,7 +2076,7 @@ function openWelcome(){openSheet(`<div class="welcome"><img class="logo" src="ic
 const A={
   tab:el=>{UI.tab=el.dataset.tab;if(UI.tab==='budget')UI.bdMonth=curMonth();if(UI.tab==='tx'&&!UI.searching)UI.q='';render();scrollTo(0,0)},
   add:()=>openTx(null), close:()=>closeSheet(), settings:openSettings,
-  featpage:()=>openFeatures(),
+  featpage:()=>openFeatures(),whatsnew:()=>openWhatsNew(),
   featpreset:el=>{const p=el.dataset.v;if(!confirm(`Switch to ${PRESETS[p].n}? This turns features on or off to match. Your data is kept.`))return;const keepSync=on('sync');S.settings.features=presetFeatures(p);if(keepSync&&S.settings.sync&&S.settings.sync.layout)S.settings.features.sync=true;save('settings');closeSheet();render();openFeatures();toast(`${PRESETS[p].n} features on`)},
   sunext:()=>{if(SU.step===1){SU.name=$('#su-name').value;SU.cur=$('#su-cur').value}SU.step++;drawSetup();$('.setupsheet .panel').scrollTop=0},
   suback:()=>{SU.step--;drawSetup()},supreset:el=>{SU.preset=el.dataset.v;drawSetup()},
@@ -2377,17 +2388,27 @@ function drawSetup(){const b=$('.setupsheet .body');if(!b)return;const dots=`<di
    <div class="sec">Spending</div><div class="chips">${SEED_EXP.map(([e,n])=>`<button class="chip ${SU.cats.has(n)?'on':''}" data-act="sucat" data-v="${esc(n)}">${e} ${esc(n)}</button>`).join('')}</div>
    <div class="sec">Income</div><div class="chips">${SEED_INC.map(([e,n])=>`<button class="chip ${SU.cats.has(n)?'on':''}" data-act="sucat" data-v="${esc(n)}">${e} ${esc(n)}</button>`).join('')}</div>
    <div class="row2" style="margin-top:18px"><button class="btn ghost" data-act="suback">Back</button><button class="btn" data-act="sudone">Start</button></div>`}
-function setupDone(){const st=S.settings;st.name=SU.name.trim();st.currency=SU.cur;setHomeCur(SU.cur);st.features=presetFeatures(SU.preset);st.onboarded=true;
+function setupDone(){const st=S.settings;st.name=SU.name.trim();st.currency=SU.cur;setHomeCur(SU.cur);st.features=presetFeatures(SU.preset);st.onboarded=true;st.seenVersion=+APP_VERSION;
   if(!S.txns.length){const keep=SU.cats;S.categories=seedCategories().filter(c=>keep.has(c.name));
     if(!S.categories.some(c=>c.type==='expense'))S.categories.push(...seedCategories().filter(c=>c.name==='Miscellaneous'));if(!S.categories.some(c=>c.type==='income'))S.categories.push(...seedCategories().filter(c=>c.name==='Other'));fixColours()}
   if(!S.accounts.length)S.accounts.push({id:uid(),name:'Cash',emoji:'💵',type:'cash',opening:0,archived:false},{id:uid(),name:'Bank account',emoji:'🏦',type:'bank',opening:0,archived:false});
   save();SU=null;closeAll();render();toast('All set. Tap + to add your first transaction')}
+/* ---------- what's new after an update ---------- */
+function changesSince(from){return CHANGES.filter(c=>c.v>from&&c.v<=+APP_VERSION).map(c=>({...c,items:c.items.filter(i=>!i.f||on(i.f))})).filter(c=>c.items.length)}
+function openWhatsNew(list,title){const L=list||CHANGES.map(c=>({...c,items:c.items.filter(i=>!i.f||on(i.f))})).filter(c=>c.items.length).slice(0,8);
+  openSheet(head(title||'What’s new')+`${list?`<div class="card" style="margin-top:0;text-align:center;background:var(--accent-bg);border-color:#F7D9A4"><div style="font-size:30px">🎉</div><b style="font-size:18px">Updated to version ${APP_VERSION}</b><div class="sub" style="margin-top:4px">${L.length>1?`${L.length} updates since you last opened Pocketbook`:'Here’s what changed'}</div></div>`:''}
+  ${L.map(c=>`<div class="sec">Version ${c.v} · ${esc(c.d)}</div><div class="card">${c.items.map(i=>`<div class="lg" style="align-items:flex-start"><span style="color:var(--accent-d)">•</span><span class="n" style="white-space:normal;line-height:1.45">${esc(i.t)}</span></div>`).join('')}</div>`).join('')}
+  ${list?'<button class="btn" data-act="close">Got it</button>':''}`,'newsheet')}
+function whatsNewCheck(){const st=S.settings,seen=+st.seenVersion||0,now=+APP_VERSION;if(seen>=now)return;
+  if(!st.onboarded&&!S.txns.length)return; /* fresh install: setup marks it seen */
+  const L=changesSince(seen||now-1);st.seenVersion=now;save('settings');if(!L.length)return;
+  const go=()=>{if($('#sheets .ov')){setTimeout(go,1500);return}openWhatsNew(L,'Pocketbook updated')};setTimeout(go,900)}
 /* ---------- start ---------- */
 (async function(){await Store.init();
   const[a,c,t,s,w,rc,fv,tg,io]=await Promise.all(['accounts','categories','txns','settings','wish','recur','fav','tags','iou'].map(k=>Store.get(k)));
   S={accounts:a||[],categories:c&&c.length?c:seedCategories(),txns:t||[],settings:s||{},wish:Array.isArray(w)?w:[],recur:Array.isArray(rc)?rc:[],fav:Array.isArray(fv)?fv:[],tags:Array.isArray(tg)?tg:[],iou:Array.isArray(io)?io:[]};sortTx();
   if(!c||!c.length)save('categories');if(fixColours())save('categories','settings');setHomeCur(S.settings.currency);
-  await lockLoad();if(lockOn())await showLock();render();
+  await lockLoad();if(lockOn())await showLock();render();whatsNewCheck();
   if(!S.settings.onboarded&&!S.txns.length&&!(isIOS&&!standalone()))setTimeout(openSetup,350);
   if('serviceWorker'in navigator&&location.protocol.startsWith('http'))navigator.serviceWorker.register('sw.js',{updateViaCache:'none'}).then(r=>{r.update().catch(()=>{});document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible')r.update().catch(()=>{})})}).catch(()=>{});
   setTimeout(()=>Snap.daily(),1200);setTimeout(()=>{if(S.settings.sync&&S.settings.sync.layout){syncDefaults();syncAuto();budgetAuto();setTimeout(driveAuto,4000)}},2500);
