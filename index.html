@@ -181,9 +181,10 @@ body.shielded::after{content:'';position:fixed;inset:0;z-index:9998;background:v
 <div id="toast" role="status"></div>
 <script>
 'use strict';
-const APP_VERSION='45';
+const APP_VERSION='46';
 /* what changed in each version, newest first. f = the feature an item belongs to (hidden when that feature is off) */
 const CHANGES=[
+ {v:46,d:'30 Dec 2026',items:[{t:'Recurring page: income now sits left of spending too.',f:'recur'}]},
  {v:45,d:'30 Dec 2026',items:[{t:'Home: Income now sits left of Expenses, in the same order as Transactions.'}]},
  {v:44,d:'30 Dec 2026',items:[{t:'This pop-up: after an update, Pocketbook shows the new version and what changed. See it again in Settings → What’s new.'}]},
  {v:43,d:'30 Dec 2026',items:[{t:'A brand-new app no longer asks you to check balances before you’ve added anything.'}]},
@@ -1803,7 +1804,7 @@ function vRecur(){const P=recPending(),t=today10();
     return`<button class="lrow" data-act="rcopen" data-id="${r.id}"><span class="ic sm" style="background:${Lb.bg}">${Lb.icon}</span><span>${esc(Lb.name)}<small>${esc(recFreqText(r))} · ${r.paused?'Paused':ended?'Ended':'Next '+dayLabel(n)}</small></span><b class="amt ${r.type}">${sign(r)}${money(r.amount)}</b></button>`};
   return`<button class="link" data-act="tab" data-tab="home" style="padding:4px 0;margin-top:2px">‹ Home</button><div class="top"><div><h1 style="margin-top:0">Recurring</h1><div class="sub">Added only after you confirm</div></div></div>
   ${P.length?`<div class="dh"><span>To confirm (${P.length})</span><span></span></div><div class="card list">${P.map(pendRow).join('')}</div>${P.length>1&&P.every(p=>recOK(p.r))?`<button class="btn ghost" data-act="rcaddall">Add all ${P.length}</button>`:''}`:''}
-  ${S.recur.length?`<div class="row2"><div class="stat exp"><div class="l">Recurring spending</div><div class="v">${money(mexp)}</div><div class="s">About this much a month</div></div><div class="stat inc"><div class="l">Recurring income</div><div class="v">${money(minc)}</div><div class="s">About this much a month</div></div></div>
+  ${S.recur.length?`<div class="row2"><div class="stat inc"><div class="l">Recurring income</div><div class="v">${money(minc)}</div><div class="s">About this much a month</div></div><div class="stat exp"><div class="l">Recurring spending</div><div class="v">${money(mexp)}</div><div class="s">About this much a month</div></div></div>
    <div class="dh"><span>Your recurring entries</span><span></span></div><div class="card list">${L.map(row).join('')}</div>`
    :'<div class="card"><div class="sub" style="line-height:1.55">Set up things that repeat, like subscriptions, bills, allowance or salary. When one is due, it waits on Home for you to add, edit or skip it. Nothing is added on its own.</div></div>'}
   <button class="btn" data-act="rcnew">＋ New recurring entry</button>
