@@ -181,13 +181,38 @@ body.shielded::after{content:'';position:fixed;inset:0;z-index:9998;background:v
 <div id="toast" role="status"></div>
 <script>
 'use strict';
-const APP_VERSION='40';
+const APP_VERSION='41';
 /* ---------- helpers ---------- */
 const $=(s,r=document)=>r.querySelector(s), $$=(s,r=document)=>[...r.querySelectorAll(s)];
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const uid=()=>(window.crypto&&crypto.randomUUID)?crypto.randomUUID():Date.now().toString(36)+Math.random().toString(36).slice(2,10);
-const FMT=new Intl.NumberFormat('en-SG',{style:'currency',currency:'SGD'});
+let HOME_CUR='SGD',FMT=new Intl.NumberFormat('en-SG',{style:'currency',currency:'SGD'});
+function setHomeCur(c){HOME_CUR=c||'SGD';try{FMT=new Intl.NumberFormat('en-SG',{style:'currency',currency:HOME_CUR,currencyDisplay:'narrowSymbol'})}catch(e){HOME_CUR='SGD';FMT=new Intl.NumberFormat('en-SG',{style:'currency',currency:'SGD'})}}
+const hsym=()=>{const t=FMT.format(0).replace(/[\d.,\s\u00a0]/g,'');return t||HOME_CUR};
 const money=n=>FMT.format(Math.abs(n)<0.005?0:n);
+/* ---------- features you can switch on and off (Settings → Features) ---------- */
+const FEATS=[
+ {g:'Everyday',k:'recur',e:'🔁',n:'Recurring transactions',d:'Bills and income on a schedule, added after you confirm'},
+ {g:'Everyday',k:'fav',e:'⭐',n:'Quick-add favourites',d:'One-tap buttons in Add transaction'},
+ {g:'Everyday',k:'tags',e:'🏷️',n:'Tags for trips and events',d:'Group spending across categories'},
+ {g:'Everyday',k:'fx',e:'💱',n:'Foreign currency',d:'Log spending in other currencies'},
+ {g:'Planning',k:'safe',e:'🎯',n:'Safe to spend',d:'What’s free until your next payday'},
+ {g:'Planning',k:'wish',e:'🛍️',n:'Wishlist',d:'Make purchases wait before you buy'},
+ {g:'Planning',k:'nudges',e:'💡',n:'Smart nudges',d:'Heads-ups for duplicates and unusual spending'},
+ {g:'Money',k:'inv',e:'📈',n:'Investments',d:'The Invest type and an Investments page'},
+ {g:'Money',k:'owe',e:'🤝',n:'Money owed',d:'Paying for others, splitting bills, IOUs'},
+ {g:'Money',k:'cards',e:'💳',n:'Credit card cycles',d:'Statements, due dates and payments'},
+ {g:'Money',k:'checkin',e:'🧾',n:'Balance check-ins',d:'Reminders to compare with your bank'},
+ {g:'Reviews',k:'close',e:'🗓️',n:'Month-end close',d:'A checklist and summary each month'},
+ {g:'Reviews',k:'year',e:'📅',n:'Year in review',d:'Your year in numbers'},
+ {g:'Advanced',k:'sync',e:'📊',n:'Google Sheets sync and budgets',d:'Needs your own copy of the Budget Tracker and its script. Includes Google Drive backups.'}];
+const PRESETS={simple:{n:'Simple',e:'🌱',d:'Log spending and income, see where it goes.',on:['fav','year']},
+ budget:{n:'Budgeter',e:'🎯',d:'Simple, plus planning: safe to spend, wishlist, recurring bills and monthly check-ins.',on:['fav','year','recur','safe','wish','nudges','close','checkin']},
+ all:{n:'Everything',e:'🧰',d:'Every feature, including investments, money owed, trips and card cycles.',on:FEATS.filter(f=>f.k!=='sync').map(f=>f.k)}};
+const presetFeatures=p=>Object.fromEntries(FEATS.map(f=>[f.k,PRESETS[p].on.includes(f.k)]));
+/* no feature list saved (installs from before this setting) = everything on */
+const on=k=>{const f=S.settings&&S.settings.features;return!f||f[k]!==false};
+const TYPES=()=>['expense','income','transfer',...(on('inv')||(typeof F!=='undefined'&&F&&F.type==='invest')?['invest']:[])];
 const round2=n=>Math.round((+n+Number.EPSILON)*100)/100;
 const pad=n=>String(n).padStart(2,'0');
 const localISO=d=>`${d.getFullYear()}-${pad(d.getMonth()+1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
@@ -305,12 +330,12 @@ function banners(){let h='';const st=S.settings;
   return h}
 function vHome(){const mk=curMonth(),L=monthTx(mk),T=totals(L),cmp=compareMonth(mk);
   const bal=balances(),act=S.accounts.filter(a=>!a.archived),net=round2(act.reduce((s,a)=>s+(bal[a.id]||0),0));
-  const cats=byCategory(L),parts=catSlices(cats),ht=UI.homeTab==='wish'?'budget':(UI.homeTab||'overview');
+  const cats=byCategory(L),parts=catSlices(cats),showB=on('sync')||on('wish')||on('safe');let ht=UI.homeTab==='wish'?'budget':(UI.homeTab||'overview');if((ht==='budget'&&!showB)||(ht==='invest'&&!on('inv')))ht='overview';
   const arrow=cmp.pct==null?'':cmp.pct>0?` <span class="neg">▲ ${Math.round(cmp.pct)}%</span>`:` <span class="pos">▼ ${Math.round(-cmp.pct)}%</span>`;
-  const B=budgetMonth(mk),ready=S.wish.filter(w=>wishState(w)==='ready').length,waiting=S.wish.filter(w=>wishState(w)==='waiting').length;
+  const B=on('sync')?budgetMonth(mk):null,ready=!on('wish')?0:S.wish.filter(w=>wishState(w)==='ready').length,waiting=S.wish.filter(w=>wishState(w)==='waiting').length;
   const tab=(k,ic,l,sub,dot)=>`<button class="htab ${ht===k?'on':''}" data-act="hometab" data-v="${k}">${dot?`<span class="hdot">${dot}</span>`:''}<span class="hic">${ic}</span><b>${l}</b><small>${sub}</small></button>`;
-  const tabs=`<div class="htabs">${tab('overview','📊','Overview',`${money(T.e)} spent`)}${tab('budget','🎯','Budget',B&&B.bud>0?(B.left<0?`${money(-B.left)} over`:`${money(B.left)} left`):'Safe to spend',ready||'')}${(()=>{const has=S.accounts.some(a=>a.type==='investment'),nv=has?round2(invStats().reduce((s,x)=>s+x.net,0)):0;return tab('invest','📈','Invest',has?`${wDol(nv)} invested`:'Set up')})()}</div>`;
-  let body='';
+  const tabs=`<div class="htabs">${tab('overview','📊','Overview',`${money(T.e)} spent`)}${showB?tab('budget','🎯',on('sync')?'Budget':'Plan',B&&B.bud>0?(B.left<0?`${money(-B.left)} over`:`${money(B.left)} left`):on('safe')?'Safe to spend':ready?`${ready} to decide`:'Wishlist',ready||''):''}${!on('inv')?'':(()=>{const has=S.accounts.some(a=>a.type==='investment'),nv=has?round2(invStats().reduce((s,x)=>s+x.net,0)):0;return tab('invest','📈','Invest',has?`${wDol(nv)} invested`:'Set up')})()}</div>`;
+  const tabsOut=(showB||on('inv'))?tabs:'';let body='';
   if(ht==='overview')body=`<div class="row2"><div class="stat exp"><div class="l">Expenses</div><div class="v">${money(T.e)}</div><div class="s">This month${arrow}</div></div>
    <div class="stat inc"><div class="l">Income</div><div class="v">${money(T.i)}</div><div class="s">This month</div></div></div>
    <div class="card"><div class="card-h"><h3>Spending overview</h3><span class="pill">${MON[+mk.slice(5)-1]} ${mk.slice(0,4)}</span></div>
@@ -318,11 +343,11 @@ function vHome(){const mk=curMonth(),L=monthTx(mk),T=totals(L),cmp=compareMonth(
    <div class="card"><div class="card-h"><h3>Recent transactions</h3><button class="link" data-act="tab" data-tab="tx">View all</button></div>
    ${S.txns.length?`<div class="list">${S.txns.slice(0,5).map(t=>txRow(t)).join('')}</div>`:'<div class="empty">Nothing here yet.</div>'}</div>
    <button class="card balcard" data-act="tab" data-tab="acc"><span><div class="sub">Total balance · ${act.length} account${act.length===1?'':'s'}</div><div class="v ${net<0?'neg':''}">${money(net)}</div></span><span class="link">›</span></button>`;
-  else if(ht==='budget'){const bc=budgetHomeCard();body=`${bc||`<div class="card"><div class="card-h"><h3>Budgets</h3></div><div class="sub" style="line-height:1.5">${S.settings.sync&&S.settings.sync.layout?'No budgets from your sheet yet.':'Connect Google Sheets sync (Settings) to bring in your budgets from the Budget Tracker.'}</div></div>`}${wishHomeCard()}${safeHomeCard()}`}
+  else if(ht==='budget'){const bc=budgetHomeCard();body=`${!on('sync')?'':bc||`<div class="card"><div class="card-h"><h3>Budgets</h3></div><div class="sub" style="line-height:1.5">${S.settings.sync&&S.settings.sync.layout?'No budgets from your sheet yet.':'Connect Google Sheets sync (Settings) to bring in your budgets from the Budget Tracker.'}</div></div>`}${wishHomeCard()}${safeHomeCard()}`}
   else body=invHomeTab();
   return`<div class="top"><div><h1>${S.settings.name?`Hi, ${esc(S.settings.name)}!`:'Hi there!'} 👋</h1><div class="sub">Let’s manage your money</div></div><button class="iconbtn" data-act="settings" aria-label="Settings">⚙️</button></div>
   ${banners()}${closeHomeCard()}${yearHomeCard()}${cardHomeCard()}${recurHomeCard()}${checkinHomeCard()}${nudgeHomeCard()}${tagHomeCard()}${oweHomeCard()}
-  ${tabs}${body}`}
+  ${tabsOut}${body}`}
 function searchText(t){const c=catById(t.categoryId),a=accById(t.accountId),b=accById(t.toAccountId);
   return[t.fx?t.fx.cur:'',t.owedBy,t.fromPerson,t.invFrom?accById(t.invFrom)?.name||'':'',...(t.tags||[]).map(id=>tagById(id)?.name||''),t.note,t.desc,t.sub,c&&c.name,a&&a.name,b&&b.name,t.amount.toFixed(2),LBL[t.type]].join(' ').toLowerCase()}
 function txFiltered(){let L=S.txns;const q=UI.q.trim().toLowerCase();
@@ -337,7 +362,7 @@ function txListHTML(){const L=txFiltered(),T=totals(L),q=UI.q.trim();
   ${L.length?grouped(q?L.slice(0,300):L):'<div class="empty">No transactions here.</div>'}`}
 function vTx(){const fon=!!(UI.fAcc||UI.fCat||UI.fTag);return`<div class="top"><h1>Transactions</h1><div style="display:flex;gap:8px"><button class="iconbtn" data-act="txfilter" aria-label="Filter" style="position:relative;${fon?'background:var(--accent-bg);border-color:#F7D9A4':''}"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 5h18l-7 8.5V19l-4 2v-7.5z"/></svg>${fon?'<span class="hdot" style="top:-4px;right:-4px;min-width:10px;height:10px;padding:0;background:var(--accent)"></span>':''}</button><button class="iconbtn" data-act="search" aria-label="Search">${UI.searching?'✕':'🔍'}</button></div></div>
   ${UI.searching?`<input class="in search" id="q" type="search" placeholder="Search notes, categories, amounts" value="${esc(UI.q)}" autocomplete="off">`:''}
-  <div class="chips filt">${['all','expense','income','transfer','invest'].map(k=>`<button class="chip ${UI.txType===k?'on':''}" data-act="txtype" data-v="${k}">${LBL[k]}</button>`).join('')}</div>
+  <div class="chips filt">${['all','expense','income','transfer',...(on('inv')?['invest']:[])].map(k=>`<button class="chip ${UI.txType===k?'on':''}" data-act="txtype" data-v="${k}">${LBL[k]}</button>`).join('')}</div>
   ${UI.q.trim()||UI.fTag?'':monthNav('tx')}<div id="txlist">${txListHTML()}</div>`}
 function lineChart(vals,mk){if(!vals.some(v=>v>0))return'<div class="empty">No spending to chart yet.</div>';const W=320,H=150,L=30,R=8,T=18,B=20,n=vals.length;const max=Math.max(...vals,1);
   const nice=(()=>{const p=Math.pow(10,Math.floor(Math.log10(max)));for(const m of[1,2,2.5,5,10])if(m*p>=max)return m*p;return 10*p})();
@@ -350,7 +375,7 @@ function lineChart(vals,mk){if(!vals.some(v=>v>0))return'<div class="empty">No s
   return`<div class="chart-wrap"><svg viewBox="0 0 ${W} ${H}">${grid}<polygon points="${x(0)},${y(0)} ${pts} ${x(n-1)},${y(0)}" fill="#F7B347" opacity=".14"/><polyline points="${pts}" fill="none" stroke="#E2961F" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>${vals.map((v,i)=>v>0?`<circle cx="${x(i)}" cy="${y(v)}" r="2.6" fill="#fff" stroke="#E2961F" stroke-width="1.5"/>`:'').join('')}${pk}${xl}</svg></div>`}
 function barChart(items){const W=320,H=150,T=18,B=22,n=items.length,max=Math.max(...items.map(i=>i.v),1),bw=30,gap=(W-n*bw)/(n+1);
   return`<div class="chart-wrap"><svg viewBox="0 0 ${W} ${H}">${items.map((it,i)=>{const h=(H-T-B)*it.v/max,x=gap+i*(bw+gap),y=H-B-h;
-    return`<rect x="${x}" y="${y}" width="${bw}" height="${Math.max(h,1)}" rx="6" fill="${it.on?'#F7B347':'#F8D9A6'}"/><text x="${x+bw/2}" y="${y-5}" text-anchor="middle" class="ax">${it.v?'$'+kfmt(it.v):''}</text><text x="${x+bw/2}" y="${H-6}" text-anchor="middle" class="ax" ${it.on?'style="font-weight:700;fill:#2E2A25"':''}>${it.l}</text>`}).join('')}</svg></div>`}
+    return`<rect x="${x}" y="${y}" width="${bw}" height="${Math.max(h,1)}" rx="6" fill="${it.on?'#F7B347':'#F8D9A6'}"/><text x="${x+bw/2}" y="${y-5}" text-anchor="middle" class="ax">${it.v?hsym()+kfmt(it.v):''}</text><text x="${x+bw/2}" y="${H-6}" text-anchor="middle" class="ax" ${it.on?'style="font-weight:700;fill:#2E2A25"':''}>${it.l}</text>`}).join('')}</svg></div>`}
 function vStats(){const mk=UI.stMonth,L=monthTx(mk),T=totals(L),cmp=compareMonth(mk),type=UI.stType;
   const cats=byCategory(L,type),tot=type==='expense'?T.e:T.i;
   const isCur=mk===curMonth(),n=isCur?new Date().getDate():daysIn(mk);const daily=Array(n).fill(0);
@@ -372,16 +397,16 @@ function vStats(){const mk=UI.stMonth,L=monthTx(mk),T=totals(L),cmp=compareMonth
    :`<div class="empty">No ${type==='expense'?'spending':'income'} this month.</div>`}</div>
   <div class="card"><div class="card-h"><h3>Daily spending</h3><span class="pill">${MON[+mk.slice(5)-1]}</span></div>${lineChart(daily,mk)}</div>
   <div class="card"><div class="card-h"><h3>Spending, last 6 months</h3></div>${barChart(six)}</div>
-  <button class="btn ghost" data-act="closeopen" data-mk="">🗓️ Month-end close</button>
-  <button class="btn ghost" data-act="yearopen" data-y="" style="margin-top:10px">📅 Year in review</button>
-  <button class="btn ghost" data-act="tagspage" style="margin-top:10px">🏷️ Spending by tag (trips and events)</button>`}
+  ${on('close')?`<button class="btn ghost" data-act="closeopen" data-mk="" style="margin-bottom:10px">🗓️ Month-end close</button>`:''}
+  ${on('year')?`<button class="btn ghost" data-act="yearopen" data-y="" style="margin-bottom:10px">📅 Year in review</button>`:''}
+  ${on('tags')?`<button class="btn ghost" data-act="tagspage">🏷️ Spending by tag (trips and events)</button>`:''}`}
 function vAcc(){const bal=balances(),L=accList(),act=L.filter(a=>!a.archived),arch=L.filter(a=>a.archived);
   const total=round2(act.reduce((s,a)=>s+(bal[a.id]||0),0));
-  const row=a=>`<button class="lrow" data-act="accview" data-id="${a.id}"><span class="ic sm" style="background:#FFF0D6">${a.emoji}</span><span>${esc(a.name)}<small>${a.type==='card'&&cardInfo(a)?esc(cardRowSub(a)):(ACC_TYPES[a.type]?.label||'Other')}</small></span><b class="${bal[a.id]<0?'neg':''}">${money(bal[a.id]||0)}</b></button>`;
+  const row=a=>`<button class="lrow" data-act="accview" data-id="${a.id}"><span class="ic sm" style="background:#FFF0D6">${a.emoji}</span><span>${esc(a.name)}<small>${a.type==='card'&&on('cards')&&cardInfo(a)?esc(cardRowSub(a)):(ACC_TYPES[a.type]?.label||'Other')}</small></span><b class="${bal[a.id]<0?'neg':''}">${money(bal[a.id]||0)}</b></button>`;
   let groups='';for(const k of Object.keys(ACC_TYPES)){const g=act.filter(a=>a.type===k);if(!g.length)continue;
     groups+=`<div class="dh"><span>${ACC_TYPES[k].label}</span><span>${money(g.reduce((s,a)=>s+(bal[a.id]||0),0))}</span></div><div class="card list">${g.map(row).join('')}</div>`}
   return`<div class="top"><h1>Accounts</h1><button class="iconbtn" data-act="settings" aria-label="Settings">⚙️</button></div>
-  <div class="card"><div class="sub">Total balance</div><div class="big ${total<0?'neg':''}">${money(total)}</div><div class="sub">Across ${act.length} active account${act.length===1?'':'s'}</div>${act.length?`<button class="btn ghost sm" style="margin-top:12px" data-act="ckopen">🧾 Check balances${CK().last?` · last ${relDays(CK().last)}`:''}</button>`:''}</div>
+  <div class="card"><div class="sub">Total balance</div><div class="big ${total<0?'neg':''}">${money(total)}</div><div class="sub">Across ${act.length} active account${act.length===1?'':'s'}</div>${act.length&&on('checkin')?`<button class="btn ghost sm" style="margin-top:12px" data-act="ckopen">🧾 Check balances${CK().last?` · last ${relDays(CK().last)}`:''}</button>`:''}</div>
   ${invHomeCard()}
   ${S.accounts.length>1?`<div class="sortrow"><span class="sub">Order</span><div class="seg sm"><button class="${S.settings.accSort==='custom'?'':'on'}" data-act="accsort" data-v="alpha">A–Z</button><button class="${S.settings.accSort==='custom'?'on':''}" data-act="accsort" data-v="custom">Custom</button></div><button class="link" data-act="accarrange">Arrange</button></div>`:''}
   ${groups||'<div class="empty">No accounts yet.</div>'}
@@ -391,14 +416,14 @@ function vAcc(){const bal=balances(),L=accList(),act=L.filter(a=>!a.archived),ar
    <button class="lrow" data-act="backup"><span class="ic sm" style="background:#E9F4EA">💾</span><span>Back up now<small>${S.settings.lastBackup?'Last backup '+relDays(S.settings.lastBackup):'Never backed up'}</small></span><i>›</i></button>
    <button class="lrow" data-act="import"><span class="ic sm" style="background:#E8EEF6">📥</span><span>Import from Money Manager</span><i>›</i></button>
    <button class="lrow" data-act="cats"><span class="ic sm" style="background:#FDECEA">🏷️</span><span>Categories</span><i>›</i></button></div>`}
-function render(){$('#view').innerHTML=({home:vHome,tx:vTx,stats:vStats,acc:vAcc,wish:vWish,budget:vBudget,recur:vRecur,fav:vFav,tags:vTags,tag:vTag,owe:vOwe,year:vYear,clean:vClean,inv:vInv,invs:vInvS})[UI.tab]();
+function render(){if((S.settings.currency||'SGD')!==HOME_CUR)setHomeCur(S.settings.currency);$('#view').innerHTML=({home:vHome,tx:vTx,stats:vStats,acc:vAcc,wish:vWish,budget:vBudget,recur:vRecur,fav:vFav,tags:vTags,tag:vTag,owe:vOwe,year:vYear,clean:vClean,inv:vInv,invs:vInvS})[UI.tab]();
   $$('.tab').forEach(b=>b.classList.toggle('on',b.dataset.tab===(['wish','budget','recur','fav','tags','tag','owe','clean'].includes(UI.tab)?'home':UI.tab==='year'?'stats':['inv','invs'].includes(UI.tab)?'acc':UI.tab)));
   const wt=$('.tab[data-tab=home]'),n=wishDue()+recDue()+(ckDue()?1:0)+cardDueSoon().length;let d=$('.tdot',wt);if(n){if(!d){d=document.createElement('span');d.className='tdot';wt.appendChild(d)}d.textContent=n}else if(d)d.remove()}
 
 /* ---------- sheets ---------- */
 function openSheet(html,cls=''){const ov=document.createElement('div');ov.className='ov '+cls;
   ov.innerHTML=`<div class="panel" role="dialog" aria-modal="true"><div class="grab"></div>${html}</div>`;
-  ov.addEventListener('click',e=>{if(e.target===ov)closeSheet(ov)});$('#sheets').appendChild(ov);
+  ov.addEventListener('click',e=>{if(e.target===ov&&!ov.dataset.nodismiss)closeSheet(ov)});$('#sheets').appendChild(ov);
   requestAnimationFrame(()=>requestAnimationFrame(()=>ov.classList.add('show')));document.body.style.overflow='hidden';return ov}
 function closeSheet(ov){ov=ov||$$('#sheets .ov').pop();if(!ov||ov._closing)return;ov._closing=true;ov.classList.remove('show');
   setTimeout(()=>{ov.remove();if(!$('#sheets .ov'))document.body.style.overflow=''},230)}
@@ -435,22 +460,22 @@ function drawNoteAC(){const box=$('#note-ac'),inp=$('.txsheet [data-in=note]');i
 function drawTx(){const b=$('.txsheet .body');if(!b)return;const cats=S.categories.filter(c=>c.type===F.type&&(!c.hidden||c.id===F.categoryId));const c=catById(F.categoryId);
   const accs=accList().filter(a=>!a.archived||a.id===F.accountId||a.id===F.toAccountId);
   const opts=(sel,ph)=>(ph?`<option value="">${ph}</option>`:'')+accs.map(a=>`<option value="${a.id}" ${a.id===sel?'selected':''}>${a.emoji} ${esc(a.name)}</option>`).join('');
-  b.innerHTML=`${favChips()}<div class="seg">${['expense','income','transfer','invest'].map(k=>`<button class="${F.type===k?'on '+k:''}" data-act="ftype" data-v="${k}">${LBL[k]}</button>`).join('')}</div>
-  <div class="amtwrap ${F.type}"><span>${F.fxCur&&!mv(F.type)?esc(curSym(F.fxCur)):'$'}</span><input id="f-amt" data-in="amountStr" inputmode="decimal" placeholder="${F.fxCur&&!mv(F.type)&&!curDigits(F.fxCur)?'0':'0.00'}" value="${esc(F.amountStr)}" autocomplete="off" aria-label="Amount"></div>
-  ${!mv(F.type)?`<div style="text-align:center;margin:4px 0 12px"><button class="chip ${F.fxCur?'on':''}" data-act="fxcur" style="padding:5px 12px;font-size:13px">💱 ${F.fxCur||'SGD'} ▾</button></div>${fxLine()}`:''}
+  b.innerHTML=`${favChips()}<div class="seg">${TYPES().map(k=>`<button class="${F.type===k?'on '+k:''}" data-act="ftype" data-v="${k}">${LBL[k]}</button>`).join('')}</div>
+  <div class="amtwrap ${F.type}"><span>${F.fxCur&&!mv(F.type)?esc(curSym(F.fxCur)):esc(hsym())}</span><input id="f-amt" data-in="amountStr" inputmode="decimal" placeholder="${F.fxCur&&!mv(F.type)&&!curDigits(F.fxCur)?'0':'0.00'}" value="${esc(F.amountStr)}" autocomplete="off" aria-label="Amount"></div>
+  ${!mv(F.type)&&(on('fx')||F.fxCur)?`<div style="text-align:center;margin:4px 0 12px"><button class="chip ${F.fxCur?'on':''}" data-act="fxcur" style="padding:5px 12px;font-size:13px">💱 ${F.fxCur||HOME_CUR} ▾</button></div>${fxLine()}`:''}
   ${mv(F.type)?moveFields(accs,opts)
   :`<label class="f">Category</label><div class="cats">${cats.map(x=>`<button class="cat ${x.id===F.categoryId?'on':''}" data-act="fcat" data-id="${x.id}"><span class="e" style="background:${x.color}55">${x.emoji}</span>${esc(x.name).replace(/\//g,'/<wbr>')}</button>`).join('')}</div>
    ${c?`<label class="f">Subcategory <span class="opt">(optional)</span></label><div class="chips">${c.subs.map(s=>`<button class="chip ${F.sub===s?'on':''}" data-act="fsub" data-v="${esc(s)}">${esc(s)}</button>`).join('')}<button class="chip add" data-act="fsubadd">＋ New</button></div>`:''}
    <label class="f">Account</label><select class="in" data-in="accountId">${opts(F.accountId)}</select>${personField()}${invFromField()}`}
   <label class="f">Date and time</label><input class="in" type="datetime-local" data-in="date" value="${esc(F.date)}">
   ${tagChips()}
-  <label class="f">Note</label><div class="acwrap"><div id="note-ac" class="acbox" hidden></div><input class="in" data-in="note" spellcheck="false" enterkeyhint="done" placeholder="${F.type==='income'?'Freelance work':mv(F.type)?'Top up':'Burger King'}" value="${esc(F.note)}" autocomplete="off"></div>
+  <label class="f">Note</label><div class="acwrap"><div id="note-ac" class="acbox" hidden></div><input class="in" data-in="note" spellcheck="false" enterkeyhint="done" value="${esc(F.note)}" autocomplete="off"></div>
   <label class="f">Description <span class="opt">(optional)</span></label><textarea class="in" rows="2" data-in="desc">${esc(F.desc)}</textarea>
-  ${F.type==='expense'&&F.categoryId&&!isPayFirst(F.categoryId)&&!F.recurId&&!F.wishId&&!F.iouId?`<button class="btn ghost sm" data-act="split" style="margin-top:16px">✂️ Split this bill with someone</button>`:''}
+  ${on('owe')&&F.type==='expense'&&F.categoryId&&!isPayFirst(F.categoryId)&&!F.recurId&&!F.wishId&&!F.iouId?`<button class="btn ghost sm" data-act="split" style="margin-top:16px">✂️ Split this bill with someone</button>`:''}
   <div class="err" id="f-err"></div>
   <button class="btn" data-act="fsave">${F.id?'Save changes':'Save'}</button>
-  ${F.id&&F.recur&&recById(F.recur)?`<button class="btn ghost" data-act="rcopen" data-id="${F.recur}">🔁 From a recurring entry · edit the schedule</button>`:F.id&&!F.recurId?`<button class="btn ghost" data-act="txrecur">🔁 Make this recurring</button>`:''}
-  ${F.id?`<button class="btn ghost" data-act="txfav" style="margin-top:10px">⭐ Save as favourite</button>`:''}
+  ${F.id&&F.recur&&recById(F.recur)?`<button class="btn ghost" data-act="rcopen" data-id="${F.recur}">🔁 From a recurring entry · edit the schedule</button>`:F.id&&!F.recurId&&on('recur')?`<button class="btn ghost" data-act="txrecur">🔁 Make this recurring</button>`:''}
+  ${F.id&&on('fav')?`<button class="btn ghost" data-act="txfav" style="margin-top:10px">⭐ Save as favourite</button>`:''}
   ${F.id?`<button class="btn danger" data-act="fdel">Delete transaction</button>`:''}`}
 function moveFields(accs,opts){
   if(F.type!=='invest')return`<label class="f">From</label><select class="in" data-in="accountId">${opts(F.accountId)}</select><label class="f">To</label><select class="in" data-in="toAccountId">${opts(F.toAccountId,'Choose an account')}</select>`;
@@ -469,7 +494,7 @@ function invInit(){const L=accList().filter(a=>!a.archived),P=L.filter(isPort),N
   const pickN=cur=>accById(cur)&&!isPort(accById(cur))?cur:(lastN&&!isPort(lastN)&&!lastN.archived?lastN.id:(N[0]?N[0].id:''));
   if(F.dir==='in'){F.accountId=pickN(F.accountId);F.toAccountId=pickP(F.toAccountId)}else{F.accountId=pickP(F.accountId);F.toAccountId=pickN(F.toAccountId)}}
 function saveTx(){const err=m=>{$('#f-err').textContent=m};
-  const useFx=!!F.fxCur&&!mv(F.type);if(useFx&&!(fxSgd()>0))return err(fxAmt()>0?'Add the rate or the SGD amount.':'Enter the amount.');
+  const useFx=!!F.fxCur&&!mv(F.type);if(useFx&&!(fxSgd()>0))return err(fxAmt()>0?`Add the rate or the ${HOME_CUR} amount.`:'Enter the amount.');
   const amt=useFx?(fxSgd()||0):round2(parseFloat(String(F.amountStr).replace(/[^0-9.]/g,'')));
   if(!(amt>0))return err('Enter an amount above 0.');
   if(!accById(F.accountId))return err('Choose an account.');
@@ -497,7 +522,7 @@ function saveTx(){const err=m=>{$('#f-err').textContent=m};
 /* ---------- accounts ---------- */
 function openAccView(id){const a=accById(id);if(!a)return;const bal=balances()[id]||0;const L=S.txns.filter(t=>t.accountId===id||t.toAccountId===id);
   openSheet(head(`${a.emoji} ${esc(a.name)}`)+`<div class="card" style="margin-top:0"><div class="sub">Balance</div><div class="big ${bal<0?'neg':''}">${money(bal)}</div><div class="sub">${ACC_TYPES[a.type]?.label||'Other'}${a.archived?' · Archived':''} · ${L.length} transaction${L.length===1?'':'s'}</div></div>
-  ${cardPanel(a)}<button class="btn ghost sm" style="margin:0 0 12px" data-act="ckone" data-id="${id}">🧾 Check balance · ${esc(ckLine(a))}</button>
+  ${cardPanel(a)}${on('checkin')?`<button class="btn ghost sm" style="margin:0 0 12px" data-act="ckone" data-id="${id}">🧾 Check balance · ${esc(ckLine(a))}</button>`:''}
   <div class="row2"><button class="btn ghost sm" data-act="accedit" data-id="${id}">Edit account</button><button class="btn ghost sm" data-act="accseeall" data-id="${id}">See all</button></div>
   ${L.length?grouped(L.slice(0,40),id):'<div class="empty">No transactions in this account yet.</div>'}`)}
 function openAccEdit(id){const a=id?accById(id):{name:'',emoji:'🏦',type:'bank',opening:0,archived:false};const bal=id?(balances()[id]||0):0;
@@ -505,10 +530,10 @@ function openAccEdit(id){const a=id?accById(id):{name:'',emoji:'🏦',type:'bank
   <div class="row-e"><input class="in emoji" id="a-emoji" value="${esc(a.emoji)}" aria-label="Icon"><input class="in" id="a-name" value="${esc(a.name)}" placeholder="DBS Multiplier" aria-label="Account name"></div>
   <label class="f">Type</label><select class="in" id="a-type">${Object.entries(ACC_TYPES).map(([k,v])=>`<option value="${k}" ${k===a.type?'selected':''}>${v.emoji} ${v.label}</option>`).join('')}</select>
   <label class="f">${id?'Current balance':'Starting balance'}</label><input class="in" id="a-bal" inputmode="decimal" value="${id?bal.toFixed(2):''}" placeholder="0.00">
-  <label class="f">Overseas fee % <span class="opt">(optional)</span></label><input class="in" id="a-fxfee" inputmode="decimal" value="${a.fxFee?esc(String(a.fxFee)):''}" placeholder="e.g. 3.25">
-  <p class="hint">Added to foreign-currency spending on this account, as most cards charge 2.5–3.25% on overseas spending.</p>
+  <div ${on('fx')?'':'style="display:none"'}><label class="f">Overseas fee % <span class="opt">(optional)</span></label><input class="in" id="a-fxfee" inputmode="decimal" value="${a.fxFee?esc(String(a.fxFee)):''}" placeholder="e.g. 3.25">
+  <p class="hint">Added to foreign-currency spending on this account, as most cards charge 2.5–3.25% on overseas spending.</p></div>
   <p class="hint">For a credit card, enter what you owe as a negative number, e.g. -250.${id?' Changing this adjusts the starting balance, not your transactions.':''}</p>
-  <div id="a-cardf" ${a.type==='card'?'':'hidden'}><div class="sec" style="margin-left:2px">Card cycle</div>
+  <div id="a-cardf" ${a.type==='card'?'':'hidden'} ${on('cards')?'':'style="display:none"'}><div class="sec" style="margin-left:2px">Card cycle</div>
    <div class="tier"><div><label class="f">Statement date</label><select class="in" id="a-stmt"><option value="">Not set</option>${Array.from({length:31},(_,i)=>`<option value="${i+1}" ${+a.stmtDay===i+1?'selected':''}>${i+1}${i+1>28?' / month end':''}</option>`).join('')}</select></div>
    <div><label class="f">Payment due date</label><select class="in" id="a-due"><option value="">Not set</option>${Array.from({length:31},(_,i)=>`<option value="${i+1}" ${+a.dueDay===i+1?'selected':''}>${i+1}${i+1>28?' / month end':''}</option>`).join('')}</select></div></div>
    <p class="hint">Both are on your statement. The due date is the first one after each statement date, usually the following month.</p>
@@ -599,7 +624,7 @@ function invRecurring(){const t=today10();return S.recur.filter(r=>r.type==='inv
 const convOK=t=>t.type==='transfer'&&isPort(accById(t.accountId))!==isPort(accById(t.toAccountId))&&!!accById(t.accountId)&&!!accById(t.toAccountId);
 function invHomeCard(){const P=portList();if(!S.accounts.some(a=>a.type==='investment'))return'';const X=invStats(),net=round2(X.reduce((s,x)=>s+x.net,0)),m=invOutside(monthTx(curMonth()));
   return`<button class="card balcard" data-act="invopen" data-from="acc" style="border-color:#DCD5F5"><span><div class="sub">📈 Investments · ${P.length} stream${P.length===1?'':'s'}</div><div class="v">${money(net)} <span class="sub" style="font-weight:400">invested</span></div><div class="sub">${m.net?`${m.net>0?'+':'−'}${money(Math.abs(m.net))} this month`:'Nothing invested this month yet'}</div></span><span class="link">›</span></button>`}
-const wDol=v=>v>=1000?'$'+Math.round(v).toLocaleString('en-SG'):money(v);
+const wDol=v=>v>=1000?hsym()+Math.round(v).toLocaleString('en-SG'):money(v);
 function invDonut(X){const sp=X.filter(x=>x.net>0).map(x=>({name:x.a.name,emoji:x.a.emoji,color:invColor(x.a),v:x.net})).sort((a,b)=>b.v-a.v),tot=round2(sp.reduce((s,p)=>s+p.v,0));
   return sp.length?`<div class="ov-wrap">${donut(sp,tot,'Invested',128,wDol(tot))}${legend(sp,tot,wDol)}</div>`:''}
 /* Home → 📈 Investments sub-tab */
@@ -1034,7 +1059,7 @@ function openClose(mk){const st=closeSteps(mk),L=monthTx(mk).filter(t=>!notMine(
    ${cats.length?`<div class="card"><div class="card-h"><h3>Top categories</h3></div>${cats.map(x=>`<div class="lg"><span>${x.c?x.c.emoji:''}</span><span class="n">${esc(x.c?x.c.name:'Other')}</span><span style="font-weight:650">${money(x.v)}</span></div>`).join('')}
     ${big?`<div class="sub" style="margin-top:8px">Biggest buy: ${money(big.amount)}${big.note?` · ${esc(big.note)}`:''}</div>`:''}${sk.length?`<div class="sub" style="margin-top:4px">🌱 Skipped ${sk.length} wishlist item${sk.length===1?'':'s'}, ${money(sk.reduce((s,w)=>s+w.price,0))} kept</div>`:''}</div>`:''}
    <div class="card"><div class="sumrow"><div><div class="l">Earned</div><div class="v pos">${money(T.i)}</div></div><div><div class="l">Saved</div><div class="v ${T.i-T.e<0?'neg':''}">${money(T.i-T.e)}</div></div></div></div>
-   ${(()=>{const iv=invOutside(monthTx(mk));return iv.in||iv.out?`<div class="card"><div class="lg"><span>📈</span><span class="n">Net invested${iv.out?` (put in ${money(iv.in)}, taken out ${money(iv.out)})`:''}</span><span style="font-weight:650">${money(iv.net)}</span></div>${iv.in?`<div class="sub">🔁 Regular ${money(iv.reg)} · ⚡ One-off ${money(iv.one)}</div>`:''}</div>`:''})()}
+   ${(()=>{const iv=invOutside(monthTx(mk));return on('inv')&&(iv.in||iv.out)?`<div class="card"><div class="lg"><span>📈</span><span class="n">Net invested${iv.out?` (put in ${money(iv.in)}, taken out ${money(iv.out)})`:''}</span><span style="font-weight:650">${money(iv.net)}</span></div>${iv.in?`<div class="sub">🔁 Regular ${money(iv.reg)} · ⚡ One-off ${money(iv.one)}</div>`:''}</div>`:''})()}
    <button class="btn" data-act="closedone" data-mk="${mk}">${st.every(x=>x.done)?`Close ${name}`:`Close ${name} anyway`}</button>
    <p class="hint">Closing just hides this reminder. Nothing is locked, and you can still edit ${name}’s transactions.</p>`,'closesheet')}
 
@@ -1086,23 +1111,23 @@ function openSafe(){const C=safeCalc(),s=SF(),pd=paydayDay();
    :'<p class="hint" style="margin:0 2px">Pocketbook couldn’t find when you get paid. Set your payday below.</p>'}
    <div class="sec">Settings</div>
    <label class="f" style="margin-top:6px">Payday</label><select class="in" data-sf="payday"><option value="">${pd&&pd.how!=='set'?`Detected: the ${pd.day}${[,'st','nd','rd'][pd.day%10>3||Math.floor(pd.day%100/10)===1?0:pd.day%10]||'th'} (from your ${pd.how==='salary'?'Salary':'recurring Salary'})`:'Choose a day'}</option>${Array.from({length:31},(_,i)=>`<option value="${i+1}" ${+s.payday===i+1?'selected':''}>The ${i+1}${[,'st','nd','rd'][(i+1)%10>3||Math.floor((i+1)%100/10)===1?0:(i+1)%10]||'th'} of each month${i+1>28?' (or the last day)':''}</option>`).join('')}</select>
-   <label class="f">Always keep aside <span class="opt">(optional)</span></label><div class="row-e"><span class="in" style="width:auto;flex:none;color:var(--muted)">$</span><input class="in" data-sf="buffer" inputmode="decimal" value="${s.buffer?esc(String(s.buffer)):''}" placeholder="e.g. 200"></div>
+   <label class="f">Always keep aside <span class="opt">(optional)</span></label><div class="row-e"><span class="in" style="width:auto;flex:none;color:var(--muted)">${esc(hsym())}</span><input class="in" data-sf="buffer" inputmode="decimal" value="${s.buffer?esc(String(s.buffer)):''}" placeholder="e.g. 200"></div>
    <label class="tog"><input type="checkbox" data-sf="owe" ${s.owe!==false?'checked':''}> Take off money I owe people</label>
    <label class="f">Everyday accounts</label><div class="card list" style="margin-top:0">${accList().filter(a=>!a.archived&&a.type!=='card').map(a=>`<label class="lrow" style="cursor:pointer"><span class="ic sm" style="background:#FFF0D6">${a.emoji}</span><span>${esc(a.name)}<small>${ACC_TYPES[a.type]?.label||'Other'}</small></span><input type="checkbox" data-sfacc="${a.id}" ${safeAcc(a)?'checked':''} style="width:20px;height:20px;accent-color:var(--accent)"></label>`).join('')}</div>
    <p class="hint">Savings and investment accounts are left out at first, because that money isn’t for day-to-day spending. Credit cards always count as money already spent.</p>`,'safesheet')}
 
 /* ---------- foreign currency (totals stay in SGD) ---------- */
-const HOME_CUR='SGD';
 const CURS=[['JPY','Japanese yen'],['KRW','Korean won'],['THB','Thai baht'],['MYR','Malaysian ringgit'],['IDR','Indonesian rupiah'],['VND','Vietnamese dong'],['PHP','Philippine peso'],['TWD','Taiwan dollar'],['HKD','Hong Kong dollar'],['CNY','Chinese yuan'],['MOP','Macau pataca'],['USD','US dollar'],['EUR','Euro'],['GBP','British pound'],['AUD','Australian dollar'],['NZD','New Zealand dollar'],['CHF','Swiss franc'],['CAD','Canadian dollar'],['INR','Indian rupee'],['AED','UAE dirham'],['TRY','Turkish lira'],['KHR','Cambodian riel'],['LKR','Sri Lankan rupee']];
-const curName=c=>(CURS.find(x=>x[0]===c)||[c,c])[1];
+const HOME_LIST=[['SGD','Singapore dollar'],...CURS.filter(x=>x[0]!=='SGD')];
+const curName=c=>(HOME_LIST.find(x=>x[0]===c)||[c,c])[1];
 const curDigits=c=>{try{return new Intl.NumberFormat('en',{style:'currency',currency:c}).resolvedOptions().maximumFractionDigits}catch(e){return 2}};
 const fmtCur=(n,c)=>{try{return new Intl.NumberFormat('en-SG',{style:'currency',currency:c,currencyDisplay:'narrowSymbol'}).format(n)}catch(e){return c+' '+n}};
 const curSym=c=>fmtCur(0,c).replace(/[\d.,\s]/g,'')||c;
 const FX=()=>{if(!S.settings.fx)S.settings.fx={rates:{},recent:[]};return S.settings.fx};
 /* rates are "how many SGD for 1 unit"; fetched once a day when online, remembered for offline */
 async function fxFetch(cur){const fx=FX(),today=today10(),have=fx.rates[cur];if(have&&have.day===today)return have;if(!navigator.onLine)return have||null;
-  const tries=[async()=>{const r=await fetch('https://open.er-api.com/v6/latest/SGD');const j=await r.json();if(j.result!=='success'||!j.rates[cur])throw 0;return 1/j.rates[cur]},
-    async()=>{const r=await fetch(`https://api.frankfurter.app/latest?from=${cur}&to=SGD`);const j=await r.json();if(!j.rates||!j.rates.SGD)throw 0;return j.rates.SGD}];
+  const tries=[async()=>{const r=await fetch('https://open.er-api.com/v6/latest/'+HOME_CUR);const j=await r.json();if(j.result!=='success'||!j.rates[cur])throw 0;return 1/j.rates[cur]},
+    async()=>{const r=await fetch(`https://api.frankfurter.app/latest?from=${cur}&to=${HOME_CUR}`);const j=await r.json();if(!j.rates||!j.rates[HOME_CUR])throw 0;return j.rates[HOME_CUR]}];
   for(const t of tries){try{const v=await t();if(v>0){fx.rates[cur]={v,day:today,at:Date.now()};save('settings');return fx.rates[cur]}}catch(e){}}return have||null}
 /* the rate a new transaction should use: a trip tag's fixed rate, else today's market rate */
 function tagFx(){const g=(F.tags||[]).map(tagById).find(g=>g&&g.cur);return g||null}
@@ -1119,12 +1144,12 @@ function fxSgd(){if(F.fxLast==='sgd'){const v=parseFloat(String(F.fxSgdStr||'').
   const n=fxAmt();if(!(n>0)||!(F.fxRate>0))return null;return round2(n*F.fxRate*(1+(F.type==='expense'?accFee(F.accountId):0)/100))}
 const fxRateTxt=()=>{if(!(F.fxRate>0))return'';const inv=1/F.fxRate;return String(+inv.toFixed(4))};
 function fxNote(){const fee=F.type==='expense'?accFee(F.accountId):0;
-  if(F.fxLast==='sgd')return'Rate worked out from your SGD amount'+(fee?' (card fee included)':'');
+  if(F.fxLast==='sgd')return`Rate worked out from your ${HOME_CUR} amount`+(fee?' (card fee included)':'');
   return[F.fxSrc?F.fxSrc[0].toUpperCase()+F.fxSrc.slice(1):(F.fxRate>0?'':'No rate yet'),fee?`+${fee}% card fee added`:''].filter(Boolean).join(' · ')}
 function fxLine(){if(!F.fxCur)return'';const sg=fxSgd();
   return`<div class="card" style="margin:0 0 6px;padding:12px 14px"><div class="sub" style="font-size:12.5px;font-weight:650;margin-bottom:6px">Breakdown</div>
-   <div style="display:flex;align-items:center;gap:8px;justify-content:space-between"><span class="sub">Rate</span><span style="display:flex;align-items:center;gap:6px;font-size:14px">S$1 =<input class="in" id="fx-rate" data-fx="rate" inputmode="decimal" value="${esc(fxRateTxt())}" placeholder="rate" style="width:118px;padding:8px 10px;text-align:right">${esc(F.fxCur)}</span></div>
-   <div style="display:flex;align-items:center;gap:8px;justify-content:space-between;margin-top:8px"><span class="sub">In SGD</span><span style="display:flex;align-items:center;gap:6px;font-size:14px">$<input class="in" id="fx-sgd" data-fx="sgd" inputmode="decimal" value="${sg!=null?sg.toFixed(2):''}" placeholder="0.00" style="width:118px;padding:8px 10px;text-align:right;font-weight:650">SGD</span></div>
+   <div style="display:flex;align-items:center;gap:8px;justify-content:space-between"><span class="sub">Rate</span><span style="display:flex;align-items:center;gap:6px;font-size:14px">${esc(hsym())}1 =<input class="in" id="fx-rate" data-fx="rate" inputmode="decimal" value="${esc(fxRateTxt())}" placeholder="rate" style="width:118px;padding:8px 10px;text-align:right">${esc(F.fxCur)}</span></div>
+   <div style="display:flex;align-items:center;gap:8px;justify-content:space-between;margin-top:8px"><span class="sub">In ${HOME_CUR}</span><span style="display:flex;align-items:center;gap:6px;font-size:14px">${esc(hsym())}<input class="in" id="fx-sgd" data-fx="sgd" inputmode="decimal" value="${sg!=null?sg.toFixed(2):''}" placeholder="0.00" style="width:118px;padding:8px 10px;text-align:right;font-weight:650">${HOME_CUR}</span></div>
    <div class="hint" style="margin-top:8px;display:flex;justify-content:space-between;gap:8px"><span id="fx-note">${esc(fxNote())}</span><button class="link" data-act="fxratelive" style="padding:0;font-size:13px;white-space:nowrap">Market rate</button></div></div>`}
 /* keep the two boxes in step without redrawing, so typing isn't interrupted */
 function fxSync(from){const n=fxAmt(),r=$('#fx-rate'),g=$('#fx-sgd'),note=$('#fx-note');if(!r||!g)return;
@@ -1133,10 +1158,10 @@ function fxSync(from){const n=fxAmt(),r=$('#fx-rate'),g=$('#fx-sgd'),note=$('#fx
   if(note)note.textContent=fxNote()}
 function refreshFxLine(){fxSync('amt')}
 function openFxPick(){const rec=(FX().recent||[]).filter(c=>c!==HOME_CUR);const L=[HOME_CUR,...rec,...CURS.map(x=>x[0]).filter(c=>!rec.includes(c))];
-  openSheet(head('Currency')+`<p class="hint" style="margin:0 2px 6px">Type the amount in the currency you paid. Pocketbook saves it in SGD using the rate, and keeps the original amount too.</p>
-  <div class="card list">${L.map(c=>`<button class="lrow" data-act="fxpick" data-v="${c}"><span class="ic sm" style="background:#FFF0D6;font-size:15px">${esc(curSym(c))}</span><span>${c}<small>${esc(c===HOME_CUR?'Singapore dollar (your currency)':curName(c))}${rec.includes(c)?' · recent':''}</small></span>${(F.fxCur||HOME_CUR)===c?'<b>✓</b>':''}</button>`).join('')}</div>`,'fxsheet')}
+  openSheet(head('Currency')+`<p class="hint" style="margin:0 2px 6px">Type the amount in the currency you paid. Pocketbook saves it in ${HOME_CUR} using the rate, and keeps the original amount too.</p>
+  <div class="card list">${L.map(c=>`<button class="lrow" data-act="fxpick" data-v="${c}"><span class="ic sm" style="background:#FFF0D6;font-size:15px">${esc(curSym(c))}</span><span>${c}<small>${esc(c===HOME_CUR?curName(c)+' (your currency)':curName(c))}${rec.includes(c)?' · recent':''}</small></span>${(F.fxCur||HOME_CUR)===c?'<b>✓</b>':''}</button>`).join('')}</div>`,'fxsheet')}
 function openFxRate(){const c=F.fxCur;if(!c)return;const inv=F.fxRate>0?1/F.fxRate:'';
-  openSheet(head(`${c} rate`)+`<div class="fxrform"><label class="f" style="margin-top:0">How many ${c} for S$1?</label><input class="in" id="fxr" inputmode="decimal" value="${inv?(+inv.toFixed(4)):''}" placeholder="e.g. 112.5">
+  openSheet(head(`${c} rate`)+`<div class="fxrform"><label class="f" style="margin-top:0">How many ${c} for ${esc(hsym())}1?</label><input class="in" id="fxr" inputmode="decimal" value="${inv?(+inv.toFixed(4)):''}" placeholder="e.g. 112.5">
    <p class="hint">Use the rate on your receipt or from the money changer. Fetched rates are a mid-market guide, and banks usually add a little.</p>
    <button class="btn" data-act="fxratesave">Use this rate</button><button class="btn ghost" data-act="fxratelive" style="margin-top:10px">Use today’s market rate</button></div>`,'fxrsheet');setTimeout(()=>$('#fxr')?.select(),300)}
 
@@ -1196,15 +1221,17 @@ function doCSV(){if(!S.txns.length)return toast('No transactions to export');
   shareOrDownload(new Blob(['\ufeff'+rows.map(r=>r.map(q).join(',')).join('\n')],{type:'text/csv'}),`Pocketbook transactions ${localISO(new Date()).slice(0,10)}.csv`)}
 function openSettings(){const st=S.settings,li=st.lastImport;
   openSheet(head('Settings')+`<label class="f" style="margin-top:0">Your name</label><input class="in" data-set="name" value="${esc(st.name||'')}" placeholder="Shown in the greeting" autocomplete="off">
-  <div class="sec">Organise</div><div class="card list"><button class="lrow" data-act="cats"><span class="ic sm" style="background:#FDECEA">🏷️</span><span>Categories and subcategories</span><i>›</i></button><button class="lrow" data-act="wishset"><span class="ic sm" style="background:#FFF0D6">⏳</span><span>Wishlist waiting rules</span><i>›</i></button><button class="lrow" data-act="rcpage"><span class="ic sm" style="background:#E8EEF6">🔁</span><span>Recurring transactions</span><i>›</i></button><button class="lrow" data-act="favpage"><span class="ic sm" style="background:#FFF0D6">⭐</span><span>Quick-add favourites</span><i>›</i></button><button class="lrow" data-act="tagspage"><span class="ic sm" style="background:#FFF0D6">🏷️</span><span>Tags for trips and events</span><i>›</i></button><button class="lrow" data-act="owepage" data-v="in"><span class="ic sm" style="background:#E9F4EA">🤝</span><span>Money owed<small>Who owes me, and what I owe</small></span><i>›</i></button><button class="lrow" data-act="cleanpage"><span class="ic sm" style="background:#E8EEF6">🧹</span><span>Clean up my data<small>${(n=>n?n+" thing"+(n===1?"":"s")+" to look at":"Everything looks tidy")(cleanFind().n)}</small></span><i>›</i></button><button class="lrow" data-act="ckset"><span class="ic sm" style="background:#E9F4EA">🧾</span><span>Balance check-ins<small>${(st.checkin&&st.checkin.freq==="off")?"Off":(st.checkin&&st.checkin.freq==="monthly")?"Monthly":"Weekly"}</small></span><i>›</i></button></div>
+  <label class="f">Home currency</label><select class="in" id="set-cur">${HOME_LIST.map(([c,n])=>`<option value="${c}" ${c===HOME_CUR?'selected':''}>${c} · ${esc(n)}</option>`).join('')}</select>
+  <div class="card list" style="margin-top:14px"><button class="lrow" data-act="featpage"><span class="ic sm" style="background:#FFF0D6">✨</span><span>Features<small>${FEATS.filter(f=>on(f.k)).length} of ${FEATS.length} on · choose what you see</small></span><i>›</i></button></div>
+  <div class="sec">Organise</div><div class="card list"><button class="lrow" data-act="cats"><span class="ic sm" style="background:#FDECEA">🏷️</span><span>Categories and subcategories</span><i>›</i></button>${on('wish')?`<button class="lrow" data-act="wishset"><span class="ic sm" style="background:#FFF0D6">⏳</span><span>Wishlist waiting rules</span><i>›</i></button>`:''}${on('recur')?`<button class="lrow" data-act="rcpage"><span class="ic sm" style="background:#E8EEF6">🔁</span><span>Recurring transactions</span><i>›</i></button>`:''}${on('fav')?`<button class="lrow" data-act="favpage"><span class="ic sm" style="background:#FFF0D6">⭐</span><span>Quick-add favourites</span><i>›</i></button>`:''}${on('tags')?`<button class="lrow" data-act="tagspage"><span class="ic sm" style="background:#FFF0D6">🏷️</span><span>Tags for trips and events</span><i>›</i></button>`:''}${on('owe')?`<button class="lrow" data-act="owepage" data-v="in"><span class="ic sm" style="background:#E9F4EA">🤝</span><span>Money owed<small>Who owes me, and what I owe</small></span><i>›</i></button>`:''}<button class="lrow" data-act="cleanpage"><span class="ic sm" style="background:#E8EEF6">🧹</span><span>Clean up my data<small>${(n=>n?n+" thing"+(n===1?"":"s")+" to look at":"Everything looks tidy")(cleanFind().n)}</small></span><i>›</i></button>${on('checkin')?`<button class="lrow" data-act="ckset"><span class="ic sm" style="background:#E9F4EA">🧾</span><span>Balance check-ins<small>${(st.checkin&&st.checkin.freq==="off")?"Off":(st.checkin&&st.checkin.freq==="monthly")?"Monthly":"Weekly"}</small></span><i>›</i></button>`:''}</div>
   <div class="sec">Backup and restore</div><div class="card list">
    <button class="lrow" data-act="backup"><span class="ic sm" style="background:#E9F4EA">💾</span><span>Back up now<small>${st.lastBackup?'Last backup '+relDays(st.lastBackup):'Never backed up'}</small></span><i>›</i></button>
    <button class="lrow" data-act="lockset"><span class="ic sm" style="background:#E9F4EA">🔒</span><span>App lock<small>${lockOn()?`On · ${LOCK.cred?"Face ID or passcode":"passcode"}`:"Off"}</small></span><i>›</i></button>
-   <button class="lrow" data-act="drive"><span class="ic sm" style="background:#E8EEF6">☁️</span><span>Google Drive backups<small>${esc(driveStatus())}</small></span><i>›</i></button>
+   ${on('sync')?`<button class="lrow" data-act="drive"><span class="ic sm" style="background:#E8EEF6">☁️</span><span>Google Drive backups<small>${esc(driveStatus())}</small></span><i>›</i></button>`:''}
    <button class="lrow" data-act="snaps"><span class="ic sm" style="background:#FFF0D6">🕒</span><span>Automatic backups<small>${lastSnapAt?'Last saved '+relDays(lastSnapAt)+' · kept on this phone':'Saved daily on this phone'}</small></span><i>›</i></button>
    <button class="lrow" data-act="restore"><span class="ic sm" style="background:#FFF0D6">♻️</span><span>Restore from a backup file</span><i>›</i></button>
    <button class="lrow" data-act="csv"><span class="ic sm" style="background:#E8EEF6">📄</span><span>Export transactions as CSV</span><i>›</i></button></div>
-  <div class="sec">Google Sheets</div><div class="card list"><button class="lrow" data-act="sync"><span class="ic sm" style="background:#E9F4EA">📊</span><span>Google Sheets sync<small>${st.sync&&st.sync.layout?(st.sync.lastSync?'Last synced '+relDays(st.sync.lastSync):'Connected'):'Send monthly totals to your trackers'}</small></span><i>›</i></button></div>
+  ${on('sync')?`<div class="sec">Google Sheets</div><div class="card list"><button class="lrow" data-act="sync"><span class="ic sm" style="background:#E9F4EA">📊</span><span>Google Sheets sync<small>${st.sync&&st.sync.layout?(st.sync.lastSync?'Last synced '+relDays(st.sync.lastSync):'Connected'):'Send monthly totals to your trackers'}</small></span><i>›</i></button></div>`:''}
   <div class="sec">Import</div><div class="card list">
    <button class="lrow" data-act="import"><span class="ic sm" style="background:#E8EEF6">📥</span><span>Import from Money Manager<small>Excel (.xlsx) or CSV export</small></span><i>›</i></button>
    ${li?`<button class="lrow" data-act="undoimport"><span class="ic sm" style="background:#FDECEA">↩️</span><span>Undo last import<small>${li.count} transactions, imported ${relDays(li.at)}</small></span><i>›</i></button>`:''}</div>
@@ -1346,7 +1373,7 @@ function vYear(){const y=UI.year||reviewYear(),D=yearData(y),T=D.T,saved=round2(
   <div class="sec">Earning, saving and investing</div>
   <div class="row2">${stat('Earned',money(T.i),'','pos')}${stat('Saved',money(saved),rate!=null?`${Math.round(rate*100)}% of what came in`:'',saved<0?'neg':'')}</div>
   ${D.inc.length?`<div class="card"><div class="card-h"><h3>Where money came from</h3></div>${D.inc.slice(0,6).map(x=>`<div class="lg"><span>${x.c?x.c.emoji:''}</span><span class="n">${esc(x.c?x.c.name:'Other')}</span><span class="pos" style="font-weight:650">${money(x.v)}</span></div>`).join('')}</div>`:''}
-  ${(()=>{const iv=invOutside(S.txns.filter(t=>t.date.startsWith(y+'-')));return iv.in||iv.out?`<div class="card"><div class="card-h"><h3>📈 Net invested</h3><span style="font-weight:700">${money(iv.net)}</span></div><div class="sub">Put in ${money(iv.in)}${iv.out?` · taken out ${money(iv.out)}`:''} · 🔁 Regular ${money(iv.reg)} · ⚡ One-off ${money(iv.one)}</div></div>`:''})()}
+  ${(()=>{const iv=invOutside(S.txns.filter(t=>t.date.startsWith(y+'-')));return on('inv')&&(iv.in||iv.out)?`<div class="card"><div class="card-h"><h3>📈 Net invested</h3><span style="font-weight:700">${money(iv.net)}</span></div><div class="sub">Put in ${money(iv.in)}${iv.out?` · taken out ${money(iv.out)}`:''} · 🔁 Regular ${money(iv.reg)} · ⚡ One-off ${money(iv.one)}</div></div>`:''})()}
   <div class="sec">Habits</div>
   <div class="card"><div class="card-h"><h3>Good habits</h3></div>
    <div class="lg"><span>📝</span><span class="n">Days logged</span><span style="font-weight:650">${D.days} / ${D.totalDays}</span></div>
@@ -1425,7 +1452,7 @@ function personField(){if(mv(F.type))return'';const pf=F.type==='expense'&&isPay
   if(F.type==='income'){const open=owedLedger().filter(p=>p.left>0).map(p=>p.name);ppl=[...open,...ppl.filter(n=>!open.some(o=>pkey(o)===pkey(n)))]}
   const cur=F[fld]||'';const L=owedLedger().find(p=>pkey(p.name)===pkey(cur));
   return`<label class="f">${F.type==='expense'?(pf?'Who for?':'Who owes you for this?'):'From'} <span class="opt">${F.type==='expense'?'(they’ll show in Money owed)':'(settles what they owe, oldest first)'}</span></label>
-   <input class="in" data-in="${fld}" value="${esc(cur)}" placeholder="${F.type==='expense'?(isClaimCat(F.categoryId)?'e.g. Work':'e.g. Liv'):'Who paid you back'}" autocomplete="off" autocapitalize="words">
+   <input class="in" data-in="${fld}" value="${esc(cur)}" autocomplete="off" autocapitalize="words">
    ${ppl.length?`<div class="chips" style="margin-top:8px">${ppl.slice(0,8).map(n=>`<button class="chip ${pkey(n)===pkey(cur)?'on':''}" data-act="fperson" data-f="${fld}" data-v="${esc(n)}">${esc(n)}</button>`).join('')}</div>`:''}
    ${F.type==='income'&&L&&L.left>0?`<p class="hint">${esc(L.name)} owes ${money(L.left)} right now.</p>`:''}`}
 /* splitting a bill */
@@ -1442,7 +1469,7 @@ function drawSplit(){const b=$('.spsheet .body');if(!b)return;const{others,mine}
   b.innerHTML=`<div class="card" style="margin-top:0"><div class="sub">Bill</div><div class="big">${money(SP.total)}</div></div>
    <div class="seg"><button class="${SP.even?'on':''}" data-act="spmode" data-v="even">Split evenly</button><button class="${SP.even?'':'on'}" data-act="spmode" data-v="custom">Custom amounts</button></div>
    <div class="card list">${SP.rows.map((r,i)=>`<div class="lrow" style="flex-wrap:wrap;row-gap:8px"><input class="in" data-sp="name" data-i="${i}" value="${esc(r.name)}" placeholder="Their name" autocomplete="off" autocapitalize="words" style="flex:1;min-width:0">
-     <div class="row-e" style="width:120px;flex:none"><span class="in" style="width:auto;flex:none;color:var(--muted);padding:12px 8px">$</span><input class="in" data-sp="amt" data-i="${i}" inputmode="decimal" value="${esc(r.amt)}" ${SP.even?'readonly style="color:var(--muted)"':''}></div>
+     <div class="row-e" style="width:120px;flex:none"><span class="in" style="width:auto;flex:none;color:var(--muted);padding:12px 8px">${esc(hsym())}</span><input class="in" data-sp="amt" data-i="${i}" inputmode="decimal" value="${esc(r.amt)}" ${SP.even?'readonly style="color:var(--muted)"':''}></div>
      ${SP.rows.length>1?`<button class="mini" data-act="spdel" data-i="${i}" aria-label="Remove">✕</button>`:''}
      ${ppl.length?`<div class="chips" style="flex-basis:100%">${ppl.slice(0,6).map(n=>`<button class="chip ${pkey(n)===pkey(r.name)?'on':''}" style="padding:5px 11px;font-size:13px" data-act="spname" data-i="${i}" data-v="${esc(n)}">${esc(n)}</button>`).join('')}</div>`:''}</div>`).join('')}</div>
    <button class="btn ghost sm" data-act="spadd">＋ Add another person</button>
@@ -1463,7 +1490,7 @@ function saveSplit(){const err=m=>{$('#sp-err').textContent=m};const{others,mine
 function openIou(id){const o=id?S.iou.find(x=>x.id===id):{person:'',amount:'',note:'',date:today10()};if(!o)return;const ppl=people();
   openSheet(head(id?'Edit':'I owe someone')+`<div class="iouform" data-id="${id||''}"><label class="f" style="margin-top:0">Who?</label><input class="in" id="io-p" value="${esc(o.person)}" placeholder="e.g. Mei" autocomplete="off" autocapitalize="words">
    ${ppl.length?`<div class="chips" style="margin-top:8px">${ppl.slice(0,8).map(n=>`<button class="chip" data-act="iouname" data-v="${esc(n)}">${esc(n)}</button>`).join('')}</div>`:''}
-   <label class="f">How much?</label><div class="row-e"><span class="in" style="width:auto;flex:none;color:var(--muted)">$</span><input class="in" id="io-a" inputmode="decimal" value="${esc(String(o.amount))}" placeholder="0.00"></div>
+   <label class="f">How much?</label><div class="row-e"><span class="in" style="width:auto;flex:none;color:var(--muted)">${esc(hsym())}</span><input class="in" id="io-a" inputmode="decimal" value="${esc(String(o.amount))}" placeholder="0.00"></div>
    <label class="f">What for? <span class="opt">(optional)</span></label><input class="in" id="io-n" value="${esc(o.note||'')}" placeholder="e.g. Lunch at Maxwell" autocomplete="off">
    <label class="f">When</label><input class="in" type="date" id="io-d" value="${esc(o.date)}">
    <p class="hint">This is only a note. When you pay them back, tap Pay back and log it under its real category (e.g. Food).</p>
@@ -1478,7 +1505,7 @@ function saveIou(){const f=$$('.iouform').pop(),id=f.dataset.id,err=m=>{$('#io-e
 /* ---------- tags for trips and events ---------- */
 const tagById=id=>S.tags.find(g=>g.id===id);
 const tagActiveOn=(g,day)=>!g.archived&&g.from&&day>=g.from&&(!g.to||day<=g.to);
-const autoTags=day=>S.tags.filter(g=>g.auto!==false&&tagActiveOn(g,day)).map(g=>g.id);
+const autoTags=day=>!on('tags')?[]:S.tags.filter(g=>g.auto!==false&&tagActiveOn(g,day)).map(g=>g.id);
 const tagTx=id=>S.txns.filter(t=>t.tags&&t.tags.includes(id));
 const tagName=g=>`${g.emoji||'🏷️'} ${g.name}`;
 function tagStats(id){const L=tagTx(id),T=totals(L),ds=L.map(t=>t.date.slice(0,10)).sort(),g=tagById(id);
@@ -1516,10 +1543,10 @@ function openTagEdit(id,fromTx){const g=id?tagById(id):{name:'',emoji:'✈️',f
   <div class="tier"><div><label class="f">From</label><input class="in" type="date" id="g-from" value="${esc(g.from||'')}"></div><div><label class="f">To</label><input class="in" type="date" id="g-to" value="${esc(g.to||'')}"></div></div>
   <p class="hint">Every transaction you add on these dates gets this tag, so you can’t forget. Leave blank to tag by hand only.</p>
   ${id&&g.from?`<button class="btn ghost sm" data-act="tagbackfill">Also tag what I already added between these dates</button>`:''}
-  <div class="tier"><div><label class="f">Trip currency <span class="opt">(optional)</span></label><select class="in" id="g-cur"><option value="">SGD</option>${CURS.map(([c,n])=>`<option value="${c}" ${g.cur===c?'selected':''}>${c} · ${esc(n)}</option>`).join('')}</select></div>
-   <div><label class="f">Fixed rate <span class="opt">(optional)</span></label><input class="in" id="g-rate" inputmode="decimal" value="${g.rate?esc(String(g.rate)):''}" placeholder="per S$1"></div></div>
-  <p class="hint">New transactions with this tag start in the trip currency. A fixed rate (how many per S$1, e.g. what the money changer gave you) is used instead of the day’s market rate.</p>
-  <label class="f">Budget <span class="opt">(optional)</span></label><div class="row-e"><span class="in" style="width:auto;flex:none;color:var(--muted)">$</span><input class="in" id="g-budget" inputmode="decimal" value="${g.budget?esc(String(g.budget)):''}" placeholder="e.g. 3000"></div>
+  <div class="tier"><div><label class="f">Trip currency <span class="opt">(optional)</span></label><select class="in" id="g-cur"><option value="">${HOME_CUR}</option>${CURS.filter(x=>x[0]!==HOME_CUR).map(([c,n])=>`<option value="${c}" ${g.cur===c?'selected':''}>${c} · ${esc(n)}</option>`).join('')}</select></div>
+   <div><label class="f">Fixed rate <span class="opt">(optional)</span></label><input class="in" id="g-rate" inputmode="decimal" value="${g.rate?esc(String(g.rate)):''}" placeholder="per ${esc(hsym())}1"></div></div>
+  <p class="hint">New transactions with this tag start in the trip currency. A fixed rate (how many per ${esc(hsym())}1, e.g. what the money changer gave you) is used instead of the day’s market rate.</p>
+  <label class="f">Budget <span class="opt">(optional)</span></label><div class="row-e"><span class="in" style="width:auto;flex:none;color:var(--muted)">${esc(hsym())}</span><input class="in" id="g-budget" inputmode="decimal" value="${g.budget?esc(String(g.budget)):''}" placeholder="e.g. 3000"></div>
   ${id?`<label class="tog"><input type="checkbox" id="g-arch" ${g.archived?'checked':''}> Archive (hide from the tag list when adding)</label>`:''}
   <div class="err" id="g-err"></div><button class="btn" data-act="tagsave">${id?'Save changes':'Create tag'}</button>
   ${id?`<button class="btn danger" data-act="tagdel">Delete tag</button><p class="hint">Deleting removes the tag from its transactions. The transactions stay.</p>`:''}</div>`,'tagsheet');if(!id)setTimeout(()=>$('#g-name')?.focus(),300)}
@@ -1578,7 +1605,7 @@ function cardPanel(a){if(a.type!=='card')return'';const c=cardInfo(a);
     ${c.bank==null?`<p class="hint" style="margin-top:10px">Estimated from your transactions by the date you spent. Purchases the bank posts after ${shortDate(c.last)} land on the next statement instead, so enter the statement’s amount to get “left to pay” exactly right.</p>`:''}</div>`}
 function openCardStmt(id){const a=accById(id),c=cardInfo(a);if(!c)return;
   openSheet(head('Statement of '+shortDate(c.last))+`<div class="stform" data-id="${id}"><p class="hint" style="margin:0 2px">Type the total amount due on ${esc(a.name)}’s statement dated ${dayLabel(c.last)} (the full statement balance, not the minimum payment).</p>
-   <label class="f">Statement amount</label><div class="row-e"><span class="in" style="width:auto;flex:none;color:var(--muted)">$</span><input class="in" id="st-amt" inputmode="decimal" value="${c.bank!=null?c.bank:''}" placeholder="${c.est.toFixed(2)}" autocomplete="off"></div>
+   <label class="f">Statement amount</label><div class="row-e"><span class="in" style="width:auto;flex:none;color:var(--muted)">${esc(hsym())}</span><input class="in" id="st-amt" inputmode="decimal" value="${c.bank!=null?c.bank:''}" placeholder="${c.est.toFixed(2)}" autocomplete="off"></div>
    <p class="hint">Pocketbook’s estimate from your transactions: ${money(c.est)}.</p>
    <div class="err" id="st-err"></div><button class="btn" data-act="cardstmtsave">Save</button>
    ${c.bank!=null?`<button class="btn ghost" data-act="cardstmtclear" style="margin-top:10px">Go back to the estimate</button>`:''}</div>`);setTimeout(()=>$('#st-amt')?.focus(),300)}
@@ -1618,7 +1645,7 @@ function drawCheckin(){const b=$('.cksheet .body');if(!b)return;const bal=balanc
         <button class="btn sm" style="margin-top:10px" data-act="ckaddtx" data-id="${a.id}" data-diff="${diff}">Add the missing ${appHigher?'expense':'income'} (${money(Math.abs(diff))})</button>
         <div class="row2" style="margin-top:8px"><button class="btn ghost sm" data-act="ckfix" data-id="${a.id}" data-diff="${diff}">Just correct it</button><button class="btn ghost sm" style="margin-top:0" data-act="cklook" data-id="${a.id}">See transactions</button></div></div>`}}
     return`<div class="lrow" style="flex-wrap:wrap;row-gap:6px;align-items:flex-start"><span class="ic sm" style="background:#FFF0D6">${a.emoji}</span><span>${esc(a.name)}<small>Pocketbook: ${isCard(a)?`${money(Math.max(0,-app))} owed`:money(app)} · ${esc(ckLine(a))}</small></span>
-      <div style="flex-basis:100%;padding-left:46px"><div class="row-e"><span class="in" style="width:auto;flex:none;color:var(--muted);padding:12px 10px">$</span><input class="in" data-ck="${a.id}" inputmode="decimal" value="${esc(v)}" placeholder="${isCard(a)?'What your statement says you owe':(a.type==='cash'?'Cash in your wallet':'What your app shows')}" autocomplete="off"></div>${res}</div></div>`}).join('');
+      <div style="flex-basis:100%;padding-left:46px"><div class="row-e"><span class="in" style="width:auto;flex:none;color:var(--muted);padding:12px 10px">${esc(hsym())}</span><input class="in" data-ck="${a.id}" inputmode="decimal" value="${esc(v)}" placeholder="${isCard(a)?'What your statement says you owe':(a.type==='cash'?'Cash in your wallet':'What your app shows')}" autocomplete="off"></div>${res}</div></div>`}).join('');
   const anyOff=CI.done&&L.some(a=>{const r=ckParse(a,CI.vals[a.id]);return r!=null&&round2(r-(bal[a.id]||0))!==0});
   b.innerHTML=`<p class="hint" style="margin:0 2px 4px">Type what each account really shows right now. Leave any blank to skip it.</p>
    ${L.length?`<div class="card list">${rows}</div>`:'<div class="empty">No accounts to check. Choose some in check-in settings.</div>'}
@@ -1693,9 +1720,9 @@ function openFavEdit(id,pre){const act=accList().filter(a=>!a.archived);if(!act.
 function drawFavForm(){const b=$('.fvsheet .body');if(!b)return;const accs=accList().filter(a=>!a.archived||a.id===FV.accountId||a.id===FV.toAccountId);
   const opts=(sel,ph)=>(ph?`<option value="">${ph}</option>`:'')+accs.map(a=>`<option value="${a.id}" ${a.id===sel?'selected':''}>${a.emoji} ${esc(a.name)}</option>`).join('');
   const cats=S.categories.filter(c=>c.type===FV.type&&(!c.hidden||c.id===FV.categoryId)),c=catById(FV.categoryId);
-  b.innerHTML=`<div class="seg">${['expense','income','transfer','invest'].map(k=>`<button class="${FV.type===k?'on '+k:''}" data-act="fvtype" data-v="${k}">${LBL[k]}</button>`).join('')}</div>
+  b.innerHTML=`<div class="seg">${['expense','income','transfer',...(on('inv')||FV.type==='invest'?['invest']:[])].map(k=>`<button class="${FV.type===k?'on '+k:''}" data-act="fvtype" data-v="${k}">${LBL[k]}</button>`).join('')}</div>
   <label class="f">Name on the button</label><input class="in" data-fv="name" value="${esc(FV.name)}" placeholder="e.g. Kopi, Bus, Lunch" autocomplete="off">
-  <label class="f">Amount <span class="opt">(leave blank if it changes each time)</span></label><div class="row-e"><span class="in" style="width:auto;flex:none;color:var(--muted)">$</span><input class="in" data-fv="amountStr" inputmode="decimal" value="${esc(FV.amountStr)}" placeholder="Ask me each time" autocomplete="off"></div>
+  <label class="f">Amount <span class="opt">(leave blank if it changes each time)</span></label><div class="row-e"><span class="in" style="width:auto;flex:none;color:var(--muted)">${esc(hsym())}</span><input class="in" data-fv="amountStr" inputmode="decimal" value="${esc(FV.amountStr)}" placeholder="Ask me each time" autocomplete="off"></div>
   ${mv(FV.type)?`<label class="f">From</label><select class="in" data-fv="accountId">${opts(FV.accountId)}</select><label class="f">To</label><select class="in" data-fv="toAccountId">${opts(FV.toAccountId,'Choose account')}</select>`
   :`<label class="f">Category</label><select class="in" data-fv="categoryId"><option value="">Choose category</option>${cats.map(x=>`<option value="${x.id}" ${x.id===FV.categoryId?'selected':''}>${x.emoji} ${esc(x.name)}</option>`).join('')}</select>
    ${c&&c.subs.length?`<label class="f">Subcategory <span class="opt">(optional)</span></label><select class="in" data-fv="sub"><option value="">None</option>${c.subs.map(x=>`<option value="${esc(x)}" ${x===FV.sub?'selected':''}>${esc(x)}</option>`).join('')}</select>`:''}
@@ -1779,8 +1806,8 @@ function drawRecurForm(){const b=$('.rcsheet .body');if(!b)return;const accs=acc
   const opts=(sel,ph)=>(ph?`<option value="">${ph}</option>`:'')+accs.map(a=>`<option value="${a.id}" ${a.id===sel?'selected':''}>${a.emoji} ${esc(a.name)}</option>`).join('');
   const cats=S.categories.filter(c=>c.type===RF.type&&(!c.hidden||c.id===RF.categoryId)),c=catById(RF.categoryId);
   const past=RF.start<today10()&&!RF.id;
-  b.innerHTML=`<div class="seg">${['expense','income','transfer','invest'].map(k=>`<button class="${RF.type===k?'on '+k:''}" data-act="rctype" data-v="${k}">${LBL[k]}</button>`).join('')}</div>
-  <div class="amtwrap ${RF.type}"><span>$</span><input id="rc-amt" data-rc="amountStr" inputmode="decimal" placeholder="0.00" value="${esc(RF.amountStr)}" autocomplete="off"></div>
+  b.innerHTML=`<div class="seg">${['expense','income','transfer',...(on('inv')||RF.type==='invest'?['invest']:[])].map(k=>`<button class="${RF.type===k?'on '+k:''}" data-act="rctype" data-v="${k}">${LBL[k]}</button>`).join('')}</div>
+  <div class="amtwrap ${RF.type}"><span>${esc(hsym())}</span><input id="rc-amt" data-rc="amountStr" inputmode="decimal" placeholder="0.00" value="${esc(RF.amountStr)}" autocomplete="off"></div>
   <p class="hint" style="text-align:center;margin-top:0">If it changes each time, put the usual amount. You can change it when you confirm.</p>
   ${mv(RF.type)?`<label class="f">From</label><select class="in" data-rc="accountId">${opts(RF.accountId)}</select><label class="f">To</label><select class="in" data-rc="toAccountId">${opts(RF.toAccountId,'Choose account')}</select>`
   :`<label class="f">Category</label><select class="in" data-rc="categoryId"><option value="">Choose category</option>${cats.map(x=>`<option value="${x.id}" ${x.id===RF.categoryId?'selected':''}>${x.emoji} ${esc(x.name)}</option>`).join('')}</select>
@@ -1888,7 +1915,7 @@ function workTime(p){const pay=parseFloat(WS().pay);if(!(pay>0)||!(p>0))return''
   const d=h/8;return`≈ ${Math.round(h)} hours of work (${d<10?Math.round(d*10)/10:Math.round(d)} working days)`}
 const wishState=w=>w.status==='bought'||w.status==='skipped'?w.status:(Date.now()>=w.readyAt?'ready':'waiting');
 const needsCheck=w=>w.status==='bought'&&!w.check&&Date.now()-w.decidedAt>=30*DAY;
-const wishDue=()=>S.wish.filter(w=>wishState(w)==='ready'||needsCheck(w)).length;
+const wishDue=()=>!on('wish')?0:S.wish.filter(w=>wishState(w)==='ready'||needsCheck(w)).length;
 function leftText(ms){if(ms<=0)return'Ready to decide';const h=ms/36e5;if(h<1)return`${Math.ceil(ms/6e4)} min left`;
   if(h<24){const n=Math.ceil(h);return`${n} hour${n===1?'':'s'} left`}const d=Math.ceil(h/24);return`${d} day${d===1?'':'s'} left`}
 function whenText(ts){const d=new Date(ts);return`${dayLabel(localISO(d).slice(0,10))}, ${time12(localISO(d))}`}
@@ -1955,7 +1982,7 @@ function openWishEdit(id,pre){const w=id?wishById(id):{name:'',price:'',url:'',s
   const decided=id&&(w.status==='bought'||w.status==='skipped');
   openSheet(head(id?'Edit wishlist item':'Add to wishlist')+`<div class="wform">
   <label class="f" style="margin-top:0">What is it?</label><input class="in" id="w-name" value="${esc(w.name)}" placeholder="e.g. Noise-cancelling headphones" autocomplete="off">
-  <label class="f">Price</label><div class="row-e"><span class="in" style="width:auto;flex:none;color:var(--muted)">$</span><input class="in" id="w-price" inputmode="decimal" value="${esc(w.price===''?'':String(w.price))}" placeholder="0.00" autocomplete="off"></div>
+  <label class="f">Price</label><div class="row-e"><span class="in" style="width:auto;flex:none;color:var(--muted)">${esc(hsym())}</span><input class="in" id="w-price" inputmode="decimal" value="${esc(w.price===''?'':String(w.price))}" placeholder="0.00" autocomplete="off"></div>
   <p class="hint" id="w-wait"></p>
   <label class="f">Link <span class="opt">(optional)</span></label><div class="row-e"><input class="in" id="w-url" value="${esc(w.url)}" placeholder="Copy a shop link, then tap Paste" autocomplete="off" autocapitalize="none" spellcheck="false" inputmode="url"><button class="btn ghost sm" style="width:auto;flex:none;padding:11px 14px" data-act="wpaste">Paste</button></div>
   <label class="f">Shop <span class="opt">(optional)</span></label><input class="in" id="w-store" value="${esc(w.store)}" placeholder="e.g. Shopee" autocomplete="off">
@@ -2038,6 +2065,12 @@ function openWelcome(){openSheet(`<div class="welcome"><img class="logo" src="ic
 const A={
   tab:el=>{UI.tab=el.dataset.tab;if(UI.tab==='budget')UI.bdMonth=curMonth();if(UI.tab==='tx'&&!UI.searching)UI.q='';render();scrollTo(0,0)},
   add:()=>openTx(null), close:()=>closeSheet(), settings:openSettings,
+  featpage:()=>openFeatures(),
+  featpreset:el=>{const p=el.dataset.v;if(!confirm(`Switch to ${PRESETS[p].n}? This turns features on or off to match. Your data is kept.`))return;const keepSync=on('sync');S.settings.features=presetFeatures(p);if(keepSync&&S.settings.sync&&S.settings.sync.layout)S.settings.features.sync=true;save('settings');closeSheet();render();openFeatures();toast(`${PRESETS[p].n} features on`)},
+  sunext:()=>{if(SU.step===1){SU.name=$('#su-name').value;SU.cur=$('#su-cur').value}SU.step++;drawSetup();$('.setupsheet .panel').scrollTop=0},
+  suback:()=>{SU.step--;drawSetup()},supreset:el=>{SU.preset=el.dataset.v;drawSetup()},
+  sucat:el=>{const n=el.dataset.v;SU.cats.has(n)?SU.cats.delete(n):SU.cats.add(n);el.classList.toggle('on')},
+  sudone:()=>setupDone(),
   hideinstall:()=>{S.settings.hideInstall=true;save('settings');render()},
   snooze:()=>{S.settings.backupSnooze=Date.now();save('settings');render()},
   search:()=>{UI.searching=!UI.searching;if(!UI.searching)UI.q='';render();if(UI.searching)$('#q')?.focus()},
@@ -2204,7 +2237,7 @@ const A={
   closesync:async el=>{const mk=el.dataset.mk;toast('Syncing…');await syncNow(false);closeAll();setTimeout(()=>openClose(mk),300)},
   closedone:el=>{const mk=el.dataset.mk;CLOSED()[mk]=Date.now();save('settings');closeAll();render();toast(`${MONTH[+mk.slice(5)-1]} closed ✓`)},
   fxcur:openFxPick, fxpick:el=>{const v=el.dataset.v;closeSheet();F.fxManual=false;if((F.fxCur||HOME_CUR)!==v)F.amountStr='';fxSet(v)},
-  fxrate:openFxRate, fxratesave:()=>{const v=parseFloat(($$('#fxr').pop().value||'').replace(/[^0-9.]/g,''));if(!(v>0)){toast('Type how many per S$1');return}F.fxRate=1/v;F.fxSrc='your rate';F.fxManual=true;closeSheet();drawTx()},
+  fxrate:openFxRate, fxratesave:()=>{const v=parseFloat(($$('#fxr').pop().value||'').replace(/[^0-9.]/g,''));if(!(v>0)){toast(`Type how many per ${hsym()}1`);return}F.fxRate=1/v;F.fxSrc='your rate';F.fxManual=true;closeSheet();drawTx()},
   fxratelive:async()=>{if($('.fxrsheet'))closeSheet();F.fxManual=false;F.fxLast='rate';F.fxSgdStr='';const f=await fxFetch(F.fxCur);if(f){F.fxRate=f.v;F.fxSrc=f.day===today10()?'today’s rate':`rate from ${shortDate(f.day)}`;drawTx()}else toast('Couldn’t get a rate offline. Type one instead.')},
   drive:()=>{closeAll();setTimeout(openDrive,240)}, drvnow:async()=>{toast('Saving to Drive…');await driveBackup(false)},
   drvlist:async()=>{driveList='loading';refreshDrive();try{const j=await callSheet({action:'backups'});driveList=j.backups||[]}catch(e){driveList=null;const D=DRV();if(/unknown action/i.test(e.message)){D.error='old-script';save('settings')}else alert('Couldn’t list Drive backups: '+e.message)}refreshDrive()},
@@ -2254,13 +2287,17 @@ const A={
   snapnow:async()=>{await Snap.take('manual');closeSheet();setTimeout(openSnaps,250);toast('Copy saved')},
   backup:doBackup, restore:doRestore, csv:doCSV, import:()=>startImport(), impgo:commitImport, undoimport:undoImport,
   erase:async()=>{if(!confirm('Erase all accounts, categories, transactions and your wishlist on this phone?'))return;if(!confirm('This can’t be undone from here. Have you saved a backup? Tap OK to erase everything.'))return;
-    await Snap.take('before erase');S={accounts:[],categories:seedCategories(),txns:[],settings:{},wish:[],recur:[],fav:[],tags:[],iou:[]};save();closeAll();render();setTimeout(openWelcome,300)},
-  wimport:()=>{closeSheet();startImport()},
+    await Snap.take('before erase');S={accounts:[],categories:seedCategories(),txns:[],settings:{},wish:[],recur:[],fav:[],tags:[],iou:[]};save();setHomeCur('SGD');closeAll();render();setTimeout(openSetup,300)},
+  wimport:()=>{if(SU){S.settings.currency=SU.cur;setHomeCur(SU.cur);S.settings.name=SU.name;S.settings.features=presetFeatures('all');S.settings.onboarded=true;SU=null;save('settings')}closeAll();startImport()},
   wfresh:()=>{if(!S.accounts.length)S.accounts.push({id:uid(),name:'Cash',emoji:'💵',type:'cash',opening:0,archived:false},{id:uid(),name:'Bank account',emoji:'🏦',type:'bank',opening:0,archived:false});
     S.settings.onboarded=true;save();closeSheet();render();toast('Rename or add accounts in the Accounts tab')}
 };
 document.addEventListener('click',e=>{const el=e.target.closest('[data-act]');if(!el||el.disabled)return;const f=A[el.dataset.act];if(f){e.preventDefault();f(el,e)}});
 const onField=e=>{const el=e.target;
+  if(el.dataset&&el.dataset.feat&&e.type==='change'){featSet(el.dataset.feat,el.checked);return}
+  if(el.id==='set-cur'&&e.type==='change'){const c=el.value;if(c===HOME_CUR)return;
+    if(S.txns.length&&!confirm(`Change your home currency to ${c}?\n\nExisting amounts stay as they are, only the symbol changes. Nothing is converted.`)){el.value=HOME_CUR;return}
+    S.settings.currency=c;setHomeCur(c);FX().rates={};save('settings');render();toast(`Home currency: ${c}`);return}
   if(el.dataset.in&&F){F[el.dataset.in]=el.value;if(el.dataset.in==='note'&&e.type==='input')drawNoteAC();if(el.dataset.in==='amountStr'){const v=el.value.replace(/[^0-9.]/g,'').replace(/(\..*)\./g,'$1').replace(/^(\d*\.\d{0,2}).*$/,'$1');if(v!==el.value)el.value=v;F.amountStr=v}if(F.fxCur)refreshFxLine();if(el.dataset.in==='amountStr')sizeAmt()}
   else if(el.dataset.set){S.settings[el.dataset.set]=el.value.trim();clearTimeout(onField._t);onField._t=setTimeout(()=>{save('settings');render()},300)}
   else if(el.dataset.imp&&IMP){IMP.map[el.dataset.imp]=el.value}
@@ -2304,13 +2341,54 @@ document.addEventListener('pointerdown',e=>{if(e.target.closest('.acitem'))e.pre
 document.addEventListener('keydown',e=>{if(e.key==='Enter'&&e.target.id==='c-newsub'){e.preventDefault();A.subadd()}});
 document.addEventListener('input',onField);document.addEventListener('change',onField);
 
+/* ---------- feature switches: hide each feature's pieces when it's off ---------- */
+{const g=(k,fn,off)=>function(...a){return on(k)?fn.apply(this,a):(typeof off==='function'?off():off)};
+ wishHomeCard=g('wish',wishHomeCard,'');recurHomeCard=g('recur',recurHomeCard,'');recPending=g('recur',recPending,()=>[]);
+ favChips=g('fav',favChips,'');tagChips=g('tags',tagChips,'');tagHomeCard=g('tags',tagHomeCard,'');
+ personField=g('owe',personField,'');oweHomeCard=g('owe',oweHomeCard,'');
+ cardHomeCard=g('cards',cardHomeCard,'');cardPanel=g('cards',cardPanel,'');cardDueSoon=g('cards',cardDueSoon,()=>[]);
+ checkinHomeCard=g('checkin',checkinHomeCard,'');ckDue=g('checkin',ckDue,false);nudgeHomeCard=g('nudges',nudgeHomeCard,'');
+ closeHomeCard=g('close',closeHomeCard,'');yearHomeCard=g('year',yearHomeCard,'');safeHomeCard=g('safe',safeHomeCard,'');
+ invHomeCard=g('inv',invHomeCard,'');invFromField=g('inv',invFromField,'');fxLine=g('fx',fxLine,'');
+ budgetHomeCard=g('sync',budgetHomeCard,'');budgetAuto=g('sync',budgetAuto,undefined);syncAuto=g('sync',syncAuto,undefined);driveAuto=g('sync',driveAuto,undefined);
+ const cs=closeSteps;closeSteps=mk=>cs(mk).filter(x=>!((x.k==='recur'&&!on('recur'))||(x.k==='check'&&!on('checkin'))||(x.k==='cards'&&!on('cards'))||((x.k==='sync'||x.k==='drive')&&!on('sync'))));}
+function openFeatures(){const f=S.settings.features||Object.fromEntries(FEATS.map(x=>[x.k,true]));
+  const groups=[...new Set(FEATS.map(x=>x.g))];
+  openSheet(head('Features')+`<p class="hint" style="margin:0 2px 4px">Switch off what you don’t use. Nothing is deleted: switching a feature back on brings back everything you had.</p>
+  <div class="chips" style="margin:8px 0 4px">${Object.entries(PRESETS).map(([k,p])=>`<button class="chip" data-act="featpreset" data-v="${k}">${p.e} ${p.n}</button>`).join('')}</div>
+  ${groups.map(gr=>`<div class="sec">${gr}</div><div class="card list">${FEATS.filter(x=>x.g===gr).map(x=>`<label class="lrow" style="cursor:pointer"><span class="ic sm" style="background:#FFF0D6">${x.e}</span><span>${esc(x.n)}<small>${esc(x.d)}</small></span><input type="checkbox" data-feat="${x.k}" ${f[x.k]!==false?'checked':''} style="width:22px;height:22px;accent-color:var(--accent-d)"></label>`).join('')}</div>`).join('')}`,'featsheet')}
+function featSet(k,v){if(!S.settings.features)S.settings.features=Object.fromEntries(FEATS.map(x=>[x.k,true]));S.settings.features[k]=v;save('settings');render()}
+/* ---------- first-run setup (new installs only) ---------- */
+let SU=null;const SEED_OFF=['Tithes/Offerings','Family Allowance','Investment Fees','Government Assurance'];
+function openSetup(){SU={step:1,name:S.settings.name||'',cur:HOME_CUR,preset:'budget',cats:new Set([...SEED_EXP.map(x=>x[1]),...SEED_INC.map(x=>x[1])].filter(n=>!SEED_OFF.includes(n)))};openSheet('<div class="body"></div>','setupsheet');drawSetup();
+  const ov=$('.setupsheet');if(ov)ov.dataset.nodismiss='1'}
+function drawSetup(){const b=$('.setupsheet .body');if(!b)return;const dots=`<div style="display:flex;gap:6px;justify-content:center;margin:2px 0 12px">${[1,2,3].map(i=>`<span style="width:${i===SU.step?18:7}px;height:7px;border-radius:4px;background:${i<=SU.step?'var(--accent)':'var(--line)'}"></span>`).join('')}</div>`;
+  if(SU.step===1)b.innerHTML=`${dots}<div class="welcome"><img class="logo" src="icons/icon-192.png" alt=""><h2 style="margin:4px 0">Welcome to Pocketbook</h2><p>Track spending by hand, across as many accounts as you like. Everything stays on this phone.</p></div>
+   <label class="f">Your name <span class="opt">(optional)</span></label><input class="in" id="su-name" value="${esc(SU.name)}" autocomplete="off" autocapitalize="words">
+   <label class="f">Home currency</label><select class="in" id="su-cur">${HOME_LIST.map(([c,n])=>`<option value="${c}" ${c===SU.cur?'selected':''}>${c} · ${esc(n)}</option>`).join('')}</select>
+   <p class="hint">All totals are kept in this currency. You can still log spending abroad in other currencies.</p>
+   <button class="btn" data-act="sunext">Next</button>
+   <div class="sec" style="text-align:center;margin-top:18px">Already have data?</div>
+   <div class="row2"><button class="btn ghost sm" data-act="restore">Restore a backup</button><button class="btn ghost sm" data-act="wimport">Import Money Manager</button></div>`;
+  else if(SU.step===2)b.innerHTML=`${dots}<h2 style="margin:4px 2px">What do you want to use?</h2><p class="hint" style="margin:2px 2px 10px">Pick a starting point. You can switch single features on or off anytime in Settings → Features.</p>
+   ${Object.entries(PRESETS).map(([k,p])=>`<button class="card" data-act="supreset" data-v="${k}" style="display:block;width:100%;text-align:left;margin:0 0 10px;${SU.preset===k?'border-color:var(--accent);background:var(--accent-bg)':''}"><b style="font-size:16px">${p.e} ${p.n}</b><div class="sub" style="margin-top:4px;line-height:1.45">${p.d}</div><div class="sub" style="margin-top:6px;font-size:12.5px">${FEATS.filter(f=>p.on.includes(f.k)).map(f=>f.e+' '+f.n).join(' · ')||'Just the basics'}</div></button>`).join('')}
+   <div class="row2"><button class="btn ghost" data-act="suback">Back</button><button class="btn" data-act="sunext">Next</button></div>`;
+  else b.innerHTML=`${dots}<h2 style="margin:4px 2px">Starter categories</h2><p class="hint" style="margin:2px 2px 6px">Tap to keep or drop. You can rename, add or remove categories later in Settings.</p>
+   <div class="sec">Spending</div><div class="chips">${SEED_EXP.map(([e,n])=>`<button class="chip ${SU.cats.has(n)?'on':''}" data-act="sucat" data-v="${esc(n)}">${e} ${esc(n)}</button>`).join('')}</div>
+   <div class="sec">Income</div><div class="chips">${SEED_INC.map(([e,n])=>`<button class="chip ${SU.cats.has(n)?'on':''}" data-act="sucat" data-v="${esc(n)}">${e} ${esc(n)}</button>`).join('')}</div>
+   <div class="row2" style="margin-top:18px"><button class="btn ghost" data-act="suback">Back</button><button class="btn" data-act="sudone">Start</button></div>`}
+function setupDone(){const st=S.settings;st.name=SU.name.trim();st.currency=SU.cur;setHomeCur(SU.cur);st.features=presetFeatures(SU.preset);st.onboarded=true;
+  if(!S.txns.length){const keep=SU.cats;S.categories=seedCategories().filter(c=>keep.has(c.name));
+    if(!S.categories.some(c=>c.type==='expense'))S.categories.push(...seedCategories().filter(c=>c.name==='Miscellaneous'));if(!S.categories.some(c=>c.type==='income'))S.categories.push(...seedCategories().filter(c=>c.name==='Other'));fixColours()}
+  if(!S.accounts.length)S.accounts.push({id:uid(),name:'Cash',emoji:'💵',type:'cash',opening:0,archived:false},{id:uid(),name:'Bank account',emoji:'🏦',type:'bank',opening:0,archived:false});
+  save();SU=null;closeAll();render();toast('All set. Tap + to add your first transaction')}
 /* ---------- start ---------- */
 (async function(){await Store.init();
   const[a,c,t,s,w,rc,fv,tg,io]=await Promise.all(['accounts','categories','txns','settings','wish','recur','fav','tags','iou'].map(k=>Store.get(k)));
   S={accounts:a||[],categories:c&&c.length?c:seedCategories(),txns:t||[],settings:s||{},wish:Array.isArray(w)?w:[],recur:Array.isArray(rc)?rc:[],fav:Array.isArray(fv)?fv:[],tags:Array.isArray(tg)?tg:[],iou:Array.isArray(io)?io:[]};sortTx();
-  if(!c||!c.length)save('categories');if(fixColours())save('categories','settings');
+  if(!c||!c.length)save('categories');if(fixColours())save('categories','settings');setHomeCur(S.settings.currency);
   await lockLoad();if(lockOn())await showLock();render();
-  if(!S.settings.onboarded&&!S.txns.length&&!(isIOS&&!standalone()))setTimeout(openWelcome,350);
+  if(!S.settings.onboarded&&!S.txns.length&&!(isIOS&&!standalone()))setTimeout(openSetup,350);
   if('serviceWorker'in navigator&&location.protocol.startsWith('http'))navigator.serviceWorker.register('sw.js',{updateViaCache:'none'}).then(r=>{r.update().catch(()=>{});document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible')r.update().catch(()=>{})})}).catch(()=>{});
   setTimeout(()=>Snap.daily(),1200);setTimeout(()=>{if(S.settings.sync&&S.settings.sync.layout){syncDefaults();syncAuto();budgetAuto();setTimeout(driveAuto,4000)}},2500);
   document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible'){Snap.daily();syncAuto();budgetAuto();driveAuto();if(!$('#sheets .ov'))render()}});
