@@ -181,9 +181,10 @@ body.shielded::after{content:'';position:fixed;inset:0;z-index:9998;background:v
 <div id="toast" role="status"></div>
 <script>
 'use strict';
-const APP_VERSION='49';
+const APP_VERSION='50';
 /* what changed in each version, newest first. f = the feature an item belongs to (hidden when that feature is off) */
 const CHANGES=[
+ {v:50,d:'31 Dec 2026',items:[{t:'Update balance now logs the difference as a Modified Bal. entry on that date, so you can see each update in Transactions. These entries don’t count as income or spending.'}]},
  {v:49,d:'31 Dec 2026',items:[{t:'CPF and SRS: open the account and tap Update balance whenever you check your statement. Earlier months keep their old figure, so the net worth chart stays right. Any other account can do this too (Edit account).'}]},
  {v:48,d:'31 Dec 2026',items:[{t:'Fixed: Savings goals, Yearly bills and Subscriptions in Settings now open (the Settings sheet stayed on top of them).'},{t:'Net worth chart labels tidied.',f:'nw'}]},
  {v:47,d:'31 Dec 2026',items:[{t:'Savings goals: targets with progress and how much to put aside each month (Home → Budget).',f:'goals'},{t:'Payday plan: split your pay into savings and investments in one tap after logging your salary.',f:'payday'},{t:'Yearly bills: spread insurance, road tax and annual fees over the year; held back in Safe to spend.',f:'yearly'},{t:'Net worth chart on Stats.',f:'nw'},{t:'Spending calendar on Stats: each day shaded by spending, with no-spend streaks.',f:'cal'},{t:'Subscriptions: what they cost a year, and a review every 6 months (Recurring page).',f:'subs'},{t:'Monthly budgets you can set in Pocketbook.',f:'budgets'}]},
@@ -306,16 +307,20 @@ const accList=()=>{const pos=new Map(S.accounts.map((a,i)=>[a.id,i])),ti=a=>{con
   return[...S.accounts].sort((a,b)=>ti(a)-ti(b)||(S.settings.accSort==='custom'?pos.get(a.id)-pos.get(b.id):alpha(a,b)))};
 const sortTx=()=>S.txns.sort((a,b)=>a.date<b.date?1:a.date>b.date?-1:(b.created||0)-(a.created||0));
 const monthTx=mk=>S.txns.filter(t=>t.date.startsWith(mk));
-function totals(L){let e=0,i=0;for(const t of L){if(t.type==='expense')e+=t.amount;else if(t.type==='income')i+=t.amount}return{e:round2(e),i:round2(i)}}
-function byCategory(L,type='expense'){const m=new Map();for(const t of L)if(t.type===type)m.set(t.categoryId,(m.get(t.categoryId)||0)+t.amount);
+function totals(L){let e=0,i=0;for(const t of L){if(isAdj(t))continue;if(t.type==='expense')e+=t.amount;else if(t.type==='income')i+=t.amount}return{e:round2(e),i:round2(i)}}
+function byCategory(L,type='expense'){const m=new Map();for(const t of L)if(t.type===type&&!isAdj(t))m.set(t.categoryId,(m.get(t.categoryId)||0)+t.amount);
   return[...m].map(([id,v])=>({id,v:round2(v),c:catById(id)})).sort((a,b)=>b.v-a.v)}
-/* accounts whose balance you update by hand (CPF, SRS…): the latest dated balance, plus anything logged after that date */
+/* accounts whose balance you update by hand (CPF, SRS…): each update logs the difference as a Modified Bal. entry (t.adj), kept out of income and spending */
+const isAdj=t=>t.adj===true;
+const adjList=id=>S.txns.filter(t=>isAdj(t)&&t.accountId===id);
+function modCat(type){let c=S.categories.find(c=>c.type===type&&/modif/i.test(c.name));if(!c){c={id:uid(),type,name:'Modified Bal.',emoji:'⚖️',color:freeColour(),subs:[],hidden:false};S.categories.push(c);save('categories')}return c}
+function addAdj(a,d,target){const cur=trackedBal(a,d),diff=round2(target-cur);if(Math.abs(diff)<0.005)return 0;
+  S.txns.push({id:uid(),type:diff>0?'income':'expense',amount:Math.abs(diff),date:d+'T23:59',accountId:a.id,categoryId:modCat(diff>0?'income':'expense').id,sub:'',note:'Balance update',desc:'',created:Date.now(),adj:true});sortTx();return diff}
 const isTracked=a=>!!a&&a.type!=='investment'&&a.type!=='card'&&(a.track!==undefined?!!a.track:/\b(cpf|srs)\b/i.test(a.name||''));
-function trackedBal(a,end){const vs=(a.vals||[]).filter(v=>v.d<=end),lv=vs[vs.length-1];let n=lv?lv.v:(a.opening||0);const from=lv?lv.d:'';
+function trackedBal(a,end){let n=a.opening||0;const from='';
   for(const t of S.txns){const d=t.date.slice(0,10);if(d<=from||d>end)continue;if(t.type==='expense'&&t.accountId===a.id)n-=t.amount;else if(t.type==='income'&&t.accountId===a.id)n+=t.amount;else if(mv(t.type)){if(t.accountId===a.id)n-=t.amount;if(t.toAccountId===a.id)n+=t.amount}}
   return round2(n)}
-function balances(){const b=_balances();for(const a of S.accounts)if(isTracked(a)&&a.vals&&a.vals.length)b[a.id]=trackedBal(a,'9999-12-31');return b}
-function _balances(){const b={};for(const a of S.accounts)b[a.id]=a.opening||0;
+function balances(){const b={};for(const a of S.accounts)b[a.id]=a.opening||0;
   for(const t of S.txns){if(t.type==='expense')b[t.accountId]=(b[t.accountId]||0)-t.amount;else if(t.type==='income')b[t.accountId]=(b[t.accountId]||0)+t.amount;
     else{b[t.accountId]=(b[t.accountId]||0)-t.amount;b[t.toAccountId]=(b[t.toAccountId]||0)+t.amount}}
   for(const k in b)b[k]=round2(b[k]);return b}
@@ -436,7 +441,7 @@ function vStats(){const mk=UI.stMonth,L=monthTx(mk),T=totals(L),cmp=compareMonth
   ${on('tags')?`<button class="btn ghost" data-act="tagspage">🏷️ Spending by tag (trips and events)</button>`:''}`}
 function vAcc(){const bal=balances(),L=accList(),act=L.filter(a=>!a.archived),arch=L.filter(a=>a.archived);
   const total=round2(act.reduce((s,a)=>s+(bal[a.id]||0),0));
-  const row=a=>`<button class="lrow" data-act="accview" data-id="${a.id}"><span class="ic sm" style="background:#FFF0D6">${a.emoji}</span><span>${esc(a.name)}<small>${isTracked(a)&&a.vals&&a.vals.length?'Updated '+shortDate(a.vals[a.vals.length-1].d):a.type==='card'&&on('cards')&&cardInfo(a)?esc(cardRowSub(a)):(ACC_TYPES[a.type]?.label||'Other')}</small></span><b class="${bal[a.id]<0?'neg':''}">${money(bal[a.id]||0)}</b></button>`;
+  const row=a=>`<button class="lrow" data-act="accview" data-id="${a.id}"><span class="ic sm" style="background:#FFF0D6">${a.emoji}</span><span>${esc(a.name)}<small>${isTracked(a)&&adjList(a.id).length?'Updated '+shortDate(adjList(a.id)[0].date.slice(0,10)):a.type==='card'&&on('cards')&&cardInfo(a)?esc(cardRowSub(a)):(ACC_TYPES[a.type]?.label||'Other')}</small></span><b class="${bal[a.id]<0?'neg':''}">${money(bal[a.id]||0)}</b></button>`;
   let groups='';for(const k of Object.keys(ACC_TYPES)){const g=act.filter(a=>a.type===k);if(!g.length)continue;
     groups+=`<div class="dh"><span>${ACC_TYPES[k].label}</span><span>${money(g.reduce((s,a)=>s+(bal[a.id]||0),0))}</span></div><div class="card list">${g.map(row).join('')}</div>`}
   return`<div class="top"><h1>Accounts</h1><button class="iconbtn" data-act="settings" aria-label="Settings">⚙️</button></div>
@@ -557,7 +562,7 @@ function saveTx(){const err=m=>{$('#f-err').textContent=m};
 /* ---------- accounts ---------- */
 function openAccView(id){const a=accById(id);if(!a)return;const bal=balances()[id]||0;const L=S.txns.filter(t=>t.accountId===id||t.toAccountId===id);
   openSheet(head(`${a.emoji} ${esc(a.name)}`)+`<div class="card" style="margin-top:0"><div class="sub">Balance</div><div class="big ${bal<0?'neg':''}">${money(bal)}</div><div class="sub">${ACC_TYPES[a.type]?.label||'Other'}${a.archived?' · Archived':''} · ${L.length} transaction${L.length===1?'':'s'}</div></div>
-  ${isTracked(a)?`<button class="btn sm" style="margin:0 0 12px" data-act="tbopen" data-id="${id}">📝 Update balance${a.vals&&a.vals.length?` · last ${shortDate(a.vals[a.vals.length-1].d)}`:''}</button>`:''}
+  ${isTracked(a)?(()=>{const A=adjList(id);return`<button class="btn sm" style="margin:0 0 12px" data-act="tbopen" data-id="${id}">📝 Update balance${A.length?` · last ${shortDate(A[0].date.slice(0,10))}`:''}</button>`})():''}
   ${cardPanel(a)}${on('checkin')&&!isTracked(a)?`<button class="btn ghost sm" style="margin:0 0 12px" data-act="ckone" data-id="${id}">🧾 Check balance · ${esc(ckLine(a))}</button>`:''}
   <div class="row2"><button class="btn ghost sm" data-act="accedit" data-id="${id}">Edit account</button><button class="btn ghost sm" data-act="accseeall" data-id="${id}">See all</button></div>
   ${L.length?grouped(L.slice(0,40),id):'<div class="empty">No transactions in this account yet.</div>'}`)}
@@ -585,7 +590,7 @@ function saveAcc(){const f=$$('.accform').pop(),id=f.dataset.id,name=$('#a-name'
   const type=$('#a-type',f).value,emoji=$('#a-emoji',f).value.trim()||ACC_TYPES[type].emoji;
   const trk=!['investment','card'].includes(type)&&!!$('#a-track',f)?.checked;
   let target;if(id){const a=accById(id),cur=balances()[id]||0;a.name=name;a.type=type;a.emoji=emoji;a.track=trk;
-    if(isTracked(a)&&a.vals&&a.vals.length){if(Math.abs(entered-cur)>=0.005){const d=today10();a.vals=a.vals.filter(v=>v.d!==d);a.vals.push({d,v:entered});a.vals.sort((x,y)=>x.d<y.d?-1:1)}}else a.opening=round2((a.opening||0)+(entered-cur));a.archived=$('#a-arch',f).checked;target=a}
+    if(isTracked(a)&&(adjList(a.id).length||S.txns.some(t=>t.accountId===a.id||t.toAccountId===a.id))){if(Math.abs(entered-cur)>=0.005)addAdj(a,today10(),entered)}else a.opening=round2((a.opening||0)+(entered-cur));a.archived=$('#a-arch',f).checked;target=a}
   else{target={id:uid(),name,emoji,type,opening:entered,archived:false,track:trk};S.accounts.push(target)}
   {const fe=parseFloat(($('#a-fxfee',f)?.value||'').replace(/[^0-9.]/g,''));target.fxFee=fe>0&&fe<20?round2(fe):0}
   if(type==='card'){const n=v=>v===''?0:+v;target.stmtDay=n($('#a-stmt',f).value);target.dueDay=n($('#a-due',f).value);const l=parseFloat(($('#a-limit',f).value||'').replace(/[^0-9.]/g,''));target.limit=l>0?round2(l):0;target.payFrom=$('#a-payfrom',f).value||''}
@@ -809,7 +814,7 @@ function buildPayload(){const sy=SY(),m=sy.map,L=sy.layout,P={spending:{},income
   const spendRows=new Set([...Object.values(m.cat),...m.sub.map(r=>r.row)].filter(Boolean)),incRows=new Set(Object.values(m.inc).filter(Boolean));
   const accCols=new Set(Object.values(m.acc).filter(Boolean)),liab=new Set(L.accounts.filter(a=>/liabil/i.test(a.group)).map(a=>a.name));
   for(const mk of syncMonths()){const sp={},inc={};spendRows.forEach(r=>sp[r]=0);incRows.forEach(r=>inc[r]=0);
-    for(const t of S.txns){if(!t.date.startsWith(mk))continue;
+    for(const t of S.txns){if(!t.date.startsWith(mk)||isAdj(t))continue;
       if(t.type==='expense'){const rule=m.sub.find(r=>r.cat===t.categoryId&&r.sub===t.sub);const row=rule?rule.row:m.cat[t.categoryId];if(row)sp[row]+=t.amount}
       else if(t.type==='income'){const row=m.inc[t.categoryId];if(row)inc[row]+=t.amount}}
     const b=endBalances(mk),bal={};accCols.forEach(c=>bal[c]=0);
@@ -1044,7 +1049,7 @@ function vClean(){const R=cleanFind(),acc=accList().filter(a=>!a.archived);
 
 /* ---------- smart nudges: only when something looks unusual ---------- */
 const NG=()=>{if(!S.settings.nudgeOff)S.settings.nudgeOff={};return S.settings.nudgeOff};
-const spentIn=(L,cid,from,to)=>round2(L.reduce((s,t)=>s+(t.type==='expense'&&t.categoryId===cid&&t.date.slice(0,10)>=from&&t.date.slice(0,10)<=to?t.amount:0),0));
+const spentIn=(L,cid,from,to)=>round2(L.reduce((s,t)=>s+(t.type==='expense'&&!isAdj(t)&&t.categoryId===cid&&t.date.slice(0,10)>=from&&t.date.slice(0,10)<=to?t.amount:0),0));
 function nudges(){const out=[],t=today10(),[y,m]=ym(t),day=+t.slice(8,10),mk=t.slice(0,7),off=NG(),L=S.txns;
   // 1) a category ahead of its usual pace for this point in the month
   if(day>=5){for(const c of S.categories.filter(c=>c.type==='expense'&&!isPayFirst(c.id))){
@@ -1130,7 +1135,7 @@ function safeCalc(){const pd=nextPayday();if(!pd)return null;const t=today10(),b
   const billSum=round2(bills.reduce((x,b)=>x+b.v,0)),inSum=round2(ins.reduce((x,b)=>x+b.v,0)),owe=s.owe!==false?iouTotal():0,buf=+s.buffer||0,yearly=on('yearly')&&S.settings.yearlySafe!==false?ybHeld():0;
   const safe=round2(have-cardOwed-billSum-owe-buf-yearly+inSum),days=Math.max(1,Math.round((new Date(pd.date+'T00:00')-new Date(t+'T00:00'))/864e5));
   // what you usually spend a day, leaving out recurring bills and Pay First (last 90 days)
-  const since=addDays(t,-90),usual=round2(S.txns.filter(x=>x.type==='expense'&&x.date.slice(0,10)>since&&x.date.slice(0,10)<=t&&!x.recur&&!isPayFirst(x.categoryId)).reduce((a,x)=>a+x.amount,0)/90);
+  const since=addDays(t,-90),usual=round2(S.txns.filter(x=>x.type==='expense'&&x.date.slice(0,10)>since&&x.date.slice(0,10)<=t&&!x.recur&&!isAdj(x)&&!isPayFirst(x.categoryId)).reduce((a,x)=>a+x.amount,0)/90);
   return{pd,days,have,accs,cards,cardOwed,bills,billSum,ins,inSum,owe,buf,yearly,safe,perDay:round2(safe/days),usual}}
 function safeHomeCard(){if(!S.accounts.length)return'';const C=safeCalc();
   if(!C)return`<button class="card" data-act="safeopen"><div class="card-h"><h3>Safe to spend</h3></div><div class="sub" style="line-height:1.5">Tell Pocketbook when you get paid to see how much is free until then.</div></button>`;
@@ -1367,7 +1372,7 @@ async function undoImport(){const li=S.settings.lastImport;if(!li)return;if(!con
 
 /* ---------- year in review ---------- */
 /* money that wasn't really yours (Pay First, Pay back, Claims) is left out so the year shows your own spending */
-const notMine=t=>(t.type==='expense'&&isPayFirst(t.categoryId))||(t.type==='income'&&isRepayCat(t.categoryId));
+const notMine=t=>isAdj(t)||(t.type==='expense'&&isPayFirst(t.categoryId))||(t.type==='income'&&isRepayCat(t.categoryId));
 const yearTx=y=>S.txns.filter(t=>t.date.startsWith(y+'-')&&!notMine(t));
 function monthBars(vals,hi){const W=320,H=150,T=18,B=22,n=12,max=Math.max(...vals,1),bw=17,gap=(W-n*bw)/(n+1);
   return`<div class="chart-wrap"><svg viewBox="0 0 ${W} ${H}">${vals.map((v,i)=>{const h=(H-T-B)*v/max,x=gap+i*(bw+gap),y=H-B-h;
@@ -1903,9 +1908,9 @@ function budgetFor(row,mk){const b=BD();if(!b)return 0;const r=b.rows.find(x=>x.
   const[y,m]=mk.split('-').map(Number);const v=+b.year===y&&Array.isArray(r.months)?r.months[m-1]:null;
   return round2(v===null||v===undefined||v===''?(+r.def||0):(+v||0))}
 /* spending per sheet row, using the same links as Google Sheets sync */
-function rowSpend(mk){const b=BD();if(b&&b.app){const out={},none={},ids=new Set(b.rows.map(r=>r.name.slice(1)));for(const t of S.txns){if(t.type!=='expense'||!t.date.startsWith(mk)||isPayFirst(t.categoryId))continue;if(ids.has(t.categoryId))out['@'+t.categoryId]=(out['@'+t.categoryId]||0)+t.amount;else none[t.categoryId]=(none[t.categoryId]||0)+t.amount}for(const k in out)out[k]=round2(out[k]);for(const k in none)none[k]=round2(none[k]);return{rows:out,none}}
+function rowSpend(mk){const b=BD();if(b&&b.app){const out={},none={},ids=new Set(b.rows.map(r=>r.name.slice(1)));for(const t of S.txns){if(t.type!=='expense'||isAdj(t)||!t.date.startsWith(mk)||isPayFirst(t.categoryId))continue;if(ids.has(t.categoryId))out['@'+t.categoryId]=(out['@'+t.categoryId]||0)+t.amount;else none[t.categoryId]=(none[t.categoryId]||0)+t.amount}for(const k in out)out[k]=round2(out[k]);for(const k in none)none[k]=round2(none[k]);return{rows:out,none}}
   const sy=SY(),m=sy.map,out={},none={};
-  for(const t of S.txns){if(t.type!=='expense'||!t.date.startsWith(mk))continue;
+  for(const t of S.txns){if(t.type!=='expense'||isAdj(t)||!t.date.startsWith(mk))continue;
     const rule=m.sub.find(r=>r.cat===t.categoryId&&r.sub===t.sub),row=rule?rule.row:m.cat[t.categoryId];
     if(row)out[row]=(out[row]||0)+t.amount;else none[t.categoryId]=(none[t.categoryId]||0)+t.amount}
   for(const k in out)out[k]=round2(out[k]);for(const k in none)none[k]=round2(none[k]);return{rows:out,none}}
@@ -2117,8 +2122,8 @@ const A={
   tbopen:el=>{const id=el.dataset.id;closeAll();setTimeout(()=>openTrack(id),150)},
   tbsave:el=>{const a=accById(el.dataset.id);if(!a)return;const raw=String($('#tb-v').value).replace(/[^0-9.\-]/g,''),v=round2(parseFloat(raw)),d=$('#tb-d').value;
     if(raw===''||isNaN(v)){$('#tb-err').textContent='Type the balance.';return}if(!/^\d{4}-\d{2}-\d{2}$/.test(d)){$('#tb-err').textContent='Choose a date.';return}
-    if(a.track===undefined)a.track=true;a.vals=(a.vals||[]).filter(x=>x.d!==d);a.vals.push({d,v});a.vals.sort((x,y)=>x.d<y.d?-1:1);if(a.vals.length>120)a.vals=a.vals.slice(-120);save('accounts');closeAll();render();toast(`${a.name}: ${money(balances()[a.id]||0)}`)},
-  tbdel:el=>{const a=accById(el.dataset.id);if(!a||!confirm('Delete this balance?'))return;a.vals=(a.vals||[]).filter(x=>x.d!==el.dataset.v);save('accounts');closeAll();render();setTimeout(()=>openTrack(a.id),150)},
+    if(a.track===undefined)a.track=true;const diff=addAdj(a,d,v);save('accounts','txns');closeAll();render();toast(diff?`${a.name}: ${diff>0?'+':'−'}${money(Math.abs(diff))} logged as Modified Bal.`:'No change: that’s already the balance')},
+  tbdel:el=>{const a=accById(el.dataset.id);if(!a||!confirm('Delete this update? The balance goes back by that amount.'))return;S.txns=S.txns.filter(t=>t.id!==el.dataset.v);save('txns');closeAll();render();setTimeout(()=>openTrack(a.id),150)},
   go:el=>{closeAll();UI.tab=el.dataset.tab;render();scrollTo(0,0)},
   subspage:()=>{UI.tab='subs';closeAll();render();scrollTo(0,0)},
   goalnew:()=>openGoal(null),goalopen:el=>openGoal(el.dataset.id),gfmode:el=>{GF.mode=el.dataset.v;drawGoal()},gfsave:()=>saveGoal(),
@@ -2549,7 +2554,7 @@ function nwSeries(){if(!S.txns.length&&!S.accounts.length)return[];const first=S
   const tx=[...S.txns].sort((a,b)=>a.date<b.date?-1:1),bal={};for(const a of S.accounts)bal[a.id]=a.opening||0;let i=0;const out=[];
   for(const mk of ends){const end=mk===curMonth()?today10():`${mk}-${pad(daysIn(mk))}`;
     while(i<tx.length&&tx[i].date.slice(0,10)<=end){const t=tx[i++];if(t.type==='expense')bal[t.accountId]=(bal[t.accountId]||0)-t.amount;else if(t.type==='income')bal[t.accountId]=(bal[t.accountId]||0)+t.amount;else{bal[t.accountId]=(bal[t.accountId]||0)-t.amount;bal[t.toAccountId]=(bal[t.toAccountId]||0)+t.amount}}
-    let v=0;for(const a of S.accounts){let x=bal[a.id]||0;if(isTracked(a)&&a.vals&&a.vals.length)x=trackedBal(a,end);else if(isPort(a)&&a.vals&&a.vals.length){const lv=[...a.vals].filter(z=>z.d<=end).pop();if(lv)x=lv.v}v+=x}out.push({mk,v:round2(v)})}
+    let v=0;for(const a of S.accounts){let x=bal[a.id]||0;if(isPort(a)&&a.vals&&a.vals.length){const lv=[...a.vals].filter(z=>z.d<=end).pop();if(lv)x=lv.v}v+=x}out.push({mk,v:round2(v)})}
   return out}
 function nwChart(P){if(P.length<2)return'<div class="empty">Needs at least two months of data.</div>';const W=320,H=150,L=8,R=8,T=14,B=22,n=P.length;
   const vs=P.map(p=>p.v),mn=Math.min(...vs),mx=Math.max(...vs),pad2=(mx-mn)*0.1||Math.abs(mx)*0.1||1,lo=mn-pad2,hi=mx+pad2;
@@ -2589,7 +2594,7 @@ function vSubs(){const t=today10(),L=subList().sort((a,b)=>monthlyEq(b)-monthlyE
 
 /* ===================== spending calendar ===================== */
 function calCard(mk){const n=daysIn(mk),isCur=mk===curMonth(),upto=isCur?new Date().getDate():n,day=Array(n).fill(0);
-  for(const t of monthTx(mk))if(t.type==='expense'&&!isPayFirst(t.categoryId))day[+t.date.slice(8,10)-1]+=t.amount;
+  for(const t of monthTx(mk))if(t.type==='expense'&&!isAdj(t)&&!isPayFirst(t.categoryId))day[+t.date.slice(8,10)-1]+=t.amount;
   const mx=Math.max(...day,1),first=(new Date(mk+'-01T00:00').getDay()+6)%7;let none=0,streak=0,best=0,big=0;
   for(let i=0;i<upto;i++){if(day[i]<0.005){none++;streak++;best=Math.max(best,streak)}else streak=0;if(day[i]>day[big])big=i}
   const shade=v=>v<0.005?['#FFFFFF','#8A7F73']:v/mx<.25?['#FFF0D6','#5E3D08']:v/mx<.5?['#FBD9A0','#5E3D08']:v/mx<.75?['#F7B347','#2E2A25']:['#E08A1E','#2E2A25'];
@@ -2604,12 +2609,12 @@ function openCalDay(d){const L=S.txns.filter(t=>t.date.startsWith(d)),sp=round2(
   openSheet(head(dayLabel(d))+`<div class="sub" style="margin:0 2px 8px">Spent ${money(sp)}${L.length?` · ${L.length} entr${L.length===1?'y':'ies'}`:''}</div>${L.length?`<div class="card list">${L.map(t=>txRow(t)).join('')}</div>`:'<div class="empty">Nothing logged this day.</div>'}`,'calsheet')}
 
 /* ---------- update a balance by hand (CPF, SRS…) ---------- */
-function openTrack(id){const a=accById(id);if(!a)return;const cur=balances()[id]||0,V=[...(a.vals||[])].reverse();
-  openSheet(head(`${a.emoji} Update ${esc(a.name)}`)+`<p class="hint" style="margin:0 2px 8px">Type the balance shown on your statement or app. Months before this date keep their old figure.</p>
+function openTrack(id){const a=accById(id);if(!a)return;const cur=balances()[id]||0,V=adjList(id);
+  openSheet(head(`${a.emoji} Update ${esc(a.name)}`)+`<p class="hint" style="margin:0 2px 8px">Type the balance shown on your statement or app. Pocketbook logs the difference as a Modified Bal. entry on that date, so earlier months keep their old figure. It doesn’t count as income or spending.</p>
   <label class="f">Balance</label><input class="in" id="tb-v" inputmode="decimal" value="${cur.toFixed(2)}">
   <label class="f">As of</label><input class="in" type="date" id="tb-d" value="${today10()}">
   <div class="err" id="tb-err"></div><button class="btn" data-act="tbsave" data-id="${id}">Save balance</button>
-  ${V.length?`<div class="sec">History</div><div class="card list">${V.map(v=>`<div class="lrow"><span>${money(v.v)}<small>${dayLabel(v.d)}</small></span><button class="mini" data-act="tbdel" data-id="${id}" data-v="${v.d}" aria-label="Delete">✕</button></div>`).join('')}</div>`:''}`,'tbsheet')}
+  ${V.length?`<div class="sec">Past updates</div><div class="card list">${V.map(t=>`<div class="lrow"><span>${t.type==='income'?'+':'−'}${money(t.amount)}<small>${dayLabel(t.date.slice(0,10))} · balance ${money(trackedBal(a,t.date.slice(0,10)))}</small></span><button class="mini" data-act="tbdel" data-id="${id}" data-v="${t.id}" aria-label="Delete">✕</button></div>`).join('')}</div>`:''}`,'tbsheet')}
 /* ---------- feature switches: hide each feature's pieces when it's off ---------- */
 {const g=(k,fn,off)=>function(...a){return on(k)?fn.apply(this,a):(typeof off==='function'?off():off)};
  wishHomeCard=g('wish',wishHomeCard,'');recurHomeCard=g('recur',recurHomeCard,'');recPending=g('recur',recPending,()=>[]);
@@ -2666,6 +2671,7 @@ function whatsNewCheck(){const st=S.settings,seen=+st.seenVersion||0,now=+APP_VE
   const[a,c,t,s,w,rc,fv,tg,io,gl,yb]=await Promise.all(['accounts','categories','txns','settings','wish','recur','fav','tags','iou','goals','yearly'].map(k=>Store.get(k)));
   S={accounts:a||[],categories:c&&c.length?c:seedCategories(),txns:t||[],settings:s||{},wish:Array.isArray(w)?w:[],recur:Array.isArray(rc)?rc:[],fav:Array.isArray(fv)?fv:[],tags:Array.isArray(tg)?tg:[],iou:Array.isArray(io)?io:[],goals:Array.isArray(gl)?gl:[],yearly:Array.isArray(yb)?yb:[]};sortTx();
   if(!c||!c.length)save('categories');if(fixColours())save('categories','settings');setHomeCur(S.settings.currency);
+  {let mig=false;for(const a of S.accounts)if(a.vals&&a.vals.length&&!isPort(a)&&a.type!=='investment'){for(const v of [...a.vals].sort((x,y)=>x.d<y.d?-1:1))addAdj(a,v.d,v.v);delete a.vals;mig=true}if(mig)save('accounts','txns','categories')}
   await lockLoad();if(lockOn())await showLock();render();whatsNewCheck();
   if(!S.settings.onboarded&&!S.txns.length&&!(isIOS&&!standalone()))setTimeout(openSetup,350);
   if('serviceWorker'in navigator&&location.protocol.startsWith('http'))navigator.serviceWorker.register('sw.js',{updateViaCache:'none'}).then(r=>{r.update().catch(()=>{});document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible')r.update().catch(()=>{})})}).catch(()=>{});
