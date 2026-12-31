@@ -181,9 +181,10 @@ body.shielded::after{content:'';position:fixed;inset:0;z-index:9998;background:v
 <div id="toast" role="status"></div>
 <script>
 'use strict';
-const APP_VERSION='50';
+const APP_VERSION='51';
 /* what changed in each version, newest first. f = the feature an item belongs to (hidden when that feature is off) */
 const CHANGES=[
+ {v:51,d:'1 Jan 2027',items:[{t:'Investments now sync to your Net Worth Tracker at their current value (your latest value plus anything added since), not the amount put in.',f:'sync'},{t:'Net worth chart: investments count money added after your last value update.',f:'nw'}]},
  {v:50,d:'31 Dec 2026',items:[{t:'Update balance now logs the difference as a Modified Bal. entry on that date, so you can see each update in Transactions. These entries don’t count as income or spending.'}]},
  {v:49,d:'31 Dec 2026',items:[{t:'CPF and SRS: open the account and tap Update balance whenever you check your statement. Earlier months keep their old figure, so the net worth chart stays right. Any other account can do this too (Edit account).'}]},
  {v:48,d:'31 Dec 2026',items:[{t:'Fixed: Savings goals, Yearly bills and Subscriptions in Settings now open (the Settings sheet stayed on top of them).'},{t:'Net worth chart labels tidied.',f:'nw'}]},
@@ -808,8 +809,14 @@ function syncDefaults(){const sy=SY(),L=sy.layout;if(!L)return;const m=sy.map;m.
     const names=L.accounts.map(x=>x.name);
     m.acc[a.id]=a.type==='card'?(names.find(n=>/credit card/.test(key(n)))||''):bestMatch(a.name,names,ALIAS_ACC)}}
 function syncMonths(){const sy=SY(),from=sy.layout?.syncFrom||curMonth(),out=[];let m=from;while(m<=curMonth()){out.push(m);m=shiftMonth(m,1)}return out}
+/* an investment account's worth on a day: its latest entered value on or before that day, plus money moved in or out since; no value yet: null */
+function invValAt(a,end){const lv=(a.vals||[]).filter(v=>v.d<=end).pop();if(!lv)return null;let n=lv.v;
+  for(const t of S.txns){const d=t.date.slice(0,10);if(d<=lv.d||d>end)continue;if(t.type==='expense'&&t.accountId===a.id)n-=t.amount;else if(t.type==='income'&&t.accountId===a.id)n+=t.amount;else if(mv(t.type)){if(t.accountId===a.id)n-=t.amount;if(t.toAccountId===a.id)n+=t.amount}}return round2(n)}
 function endBalances(mk){const end=shiftMonth(mk,1)+'-01';const b={};for(const a of S.accounts)b[a.id]=a.opening||0;
-  for(const t of S.txns){if(t.date>=end)continue;if(t.type==='expense')b[t.accountId]-=t.amount;else if(t.type==='income')b[t.accountId]+=t.amount;else{b[t.accountId]-=t.amount;b[t.toAccountId]=(b[t.toAccountId]||0)+t.amount}}return b}
+  for(const t of S.txns){if(t.date>=end)continue;if(t.type==='expense')b[t.accountId]-=t.amount;else if(t.type==='income')b[t.accountId]+=t.amount;else{b[t.accountId]-=t.amount;b[t.toAccountId]=(b[t.toAccountId]||0)+t.amount}}
+  /* investments go to the Net Worth Tracker at their value, not what was put in */
+  const last=`${mk}-${pad(daysIn(mk))}`;for(const a of S.accounts)if(a.type==='investment'){const v=invValAt(a,last);if(v!=null)b[a.id]=v}
+  return b}
 function buildPayload(){const sy=SY(),m=sy.map,L=sy.layout,P={spending:{},income:{},balances:{}};const mi={};if(L.investments)for(const[id,row]of Object.entries(m.inv||{}))if(row&&L.investments.includes(row)&&isPort(accById(id)))mi[id]=row;const invRows=new Set(Object.values(mi));
   const spendRows=new Set([...Object.values(m.cat),...m.sub.map(r=>r.row)].filter(Boolean)),incRows=new Set(Object.values(m.inc).filter(Boolean));
   const accCols=new Set(Object.values(m.acc).filter(Boolean)),liab=new Set(L.accounts.filter(a=>/liabil/i.test(a.group)).map(a=>a.name));
@@ -2554,7 +2561,7 @@ function nwSeries(){if(!S.txns.length&&!S.accounts.length)return[];const first=S
   const tx=[...S.txns].sort((a,b)=>a.date<b.date?-1:1),bal={};for(const a of S.accounts)bal[a.id]=a.opening||0;let i=0;const out=[];
   for(const mk of ends){const end=mk===curMonth()?today10():`${mk}-${pad(daysIn(mk))}`;
     while(i<tx.length&&tx[i].date.slice(0,10)<=end){const t=tx[i++];if(t.type==='expense')bal[t.accountId]=(bal[t.accountId]||0)-t.amount;else if(t.type==='income')bal[t.accountId]=(bal[t.accountId]||0)+t.amount;else{bal[t.accountId]=(bal[t.accountId]||0)-t.amount;bal[t.toAccountId]=(bal[t.toAccountId]||0)+t.amount}}
-    let v=0;for(const a of S.accounts){let x=bal[a.id]||0;if(isPort(a)&&a.vals&&a.vals.length){const lv=[...a.vals].filter(z=>z.d<=end).pop();if(lv)x=lv.v}v+=x}out.push({mk,v:round2(v)})}
+    let v=0;for(const a of S.accounts){let x=bal[a.id]||0;if(a.type==='investment'){const iv=invValAt(a,end);if(iv!=null)x=iv}v+=x}out.push({mk,v:round2(v)})}
   return out}
 function nwChart(P){if(P.length<2)return'<div class="empty">Needs at least two months of data.</div>';const W=320,H=150,L=8,R=8,T=14,B=22,n=P.length;
   const vs=P.map(p=>p.v),mn=Math.min(...vs),mx=Math.max(...vs),pad2=(mx-mn)*0.1||Math.abs(mx)*0.1||1,lo=mn-pad2,hi=mx+pad2;
