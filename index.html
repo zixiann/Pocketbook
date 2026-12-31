@@ -181,9 +181,10 @@ body.shielded::after{content:'';position:fixed;inset:0;z-index:9998;background:v
 <div id="toast" role="status"></div>
 <script>
 'use strict';
-const APP_VERSION='51';
+const APP_VERSION='52';
 /* what changed in each version, newest first. f = the feature an item belongs to (hidden when that feature is off) */
 const CHANGES=[
+ {v:52,d:'1 Jan 2027',items:[{t:'Update current values explains what the values are used for and how the date works.',f:'inv'}]},
  {v:51,d:'1 Jan 2027',items:[{t:'Investments now sync to your Net Worth Tracker at their current value (your latest value plus anything added since), not the amount put in.',f:'sync'},{t:'Net worth chart: investments count money added after your last value update.',f:'nw'}]},
  {v:50,d:'31 Dec 2026',items:[{t:'Update balance now logs the difference as a Modified Bal. entry on that date, so you can see each update in Transactions. These entries don’t count as income or spending.'}]},
  {v:49,d:'31 Dec 2026',items:[{t:'CPF and SRS: open the account and tap Update balance whenever you check your statement. Earlier months keep their old figure, so the net worth chart stays right. Any other account can do this too (Edit account).'}]},
@@ -752,7 +753,7 @@ function vInvS(){const x=invStats().find(z=>z.a.id===UI.invAcc);if(!x){UI.tab='i
   <div class="card"><div class="card-h"><h3>Last 12 months</h3></div>${netBars(ms.map(k=>round2(x.mo[k]||0)),ms.map(k=>MON[+k.slice(5)-1][0]),col)}<p class="hint" style="text-align:center">Money put in minus taken out each month.</p></div>
   ${L.length?grouped(L.slice(0,60),a.id):'<div class="empty">No transactions in this account yet.</div>'}`}
 function openInvVals(only){const P=only?[accById(only)].filter(Boolean):portList().filter(a=>!a.archived);
-  openSheet(head('Update current values')+`<div class="valform"><p class="hint" style="margin:0 2px">Type what each stream is worth today. Leave blank to skip. Nothing changes your balances: values are only used for gain and loss.</p>
+  openSheet(head('Update current values')+`<div class="valform"><p class="hint" style="margin:0 2px">Type what each stream is worth. Leave blank to skip. Your balances don’t change: values are used for gain and loss, the net worth chart and the Net Worth Tracker. For a month’s figure, date it on or before that month’s last day.</p>
    <label class="f">Date of these values</label><input class="in" type="date" id="iv-date" value="${today10()}">
    <div class="card list">${P.map(a=>{const v=lastVal(a);return`<div class="maprow"><div class="src">${a.emoji} ${esc(a.name)} <small>· invested ${money(netAt(a,today10()))}${v?` · last value ${money(v.v)} on ${dayLabel(v.d)}`:''}</small></div><input class="in" inputmode="decimal" data-ivv="${a.id}" placeholder="${v?v.v.toFixed(2):'Current value'}" autocomplete="off"></div>`}).join('')}</div>
    <div class="err" id="iv-err"></div><button class="btn" data-act="invvalsave">Save values</button></div>`)}
