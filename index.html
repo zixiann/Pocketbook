@@ -181,9 +181,10 @@ body.shielded::after{content:'';position:fixed;inset:0;z-index:9998;background:v
 <div id="toast" role="status"></div>
 <script>
 'use strict';
-const APP_VERSION='54';
+const APP_VERSION='55';
 /* what changed in each version, newest first. f = the feature an item belongs to (hidden when that feature is off) */
 const CHANGES=[
+ {v:55,d:'1 Jan 2027',items:[{t:'Month-end close and Year in review: each group now has its own line, with its share and budget left.',f:'groups'}]},
  {v:54,d:'1 Jan 2027',items:[{t:'Category groups: Thanksgiving, Essentials, Lifestyle and Future, copied from your Budget Tracker. See totals by group on Stats, in Month-end close and Year in review.',f:'groups'},{t:'Group budgets: give a whole group one monthly amount, e.g. Lifestyle, that all its categories share (Settings → Category groups).',f:'groups'}]},
  {v:53,d:'1 Jan 2027',items:[{t:'Accounts tab: investments now count at their current value, so your total matches Stats and the Net Worth Tracker. Each investment shows what you put in underneath.'}]},
  {v:52,d:'1 Jan 2027',items:[{t:'Update current values explains what the values are used for and how the date works.',f:'inv'}]},
@@ -1122,7 +1123,7 @@ function openClose(mk){const st=closeSteps(mk),L=monthTx(mk).filter(t=>!notMine(
     <div class="sub" style="margin-top:4px">${pe!=null?`Spending ${pe>0?`<span class="neg">up ${pe}%</span>`:`<span class="pos">down ${-pe}%</span>`} on ${MONTH[+shiftMonth(mk,-1).slice(5)-1]}`:''}${B&&B.bud>0?`${pe!=null?' · ':''}${B.spent<=B.bud?`<span class="pos">within budget</span> (${money(B.left)} left)`:`<span class="neg">${money(-B.left)} over budget</span>`}`:''}</div></div>
    ${cats.length?`<div class="card"><div class="card-h"><h3>Top categories</h3></div>${cats.map(x=>`<div class="lg"><span>${x.c?x.c.emoji:''}</span><span class="n">${esc(x.c?x.c.name:'Other')}</span><span style="font-weight:650">${money(x.v)}</span></div>`).join('')}
     ${big?`<div class="sub" style="margin-top:8px">Biggest buy: ${money(big.amount)}${big.note?` · ${esc(big.note)}`:''}</div>`:''}${sk.length?`<div class="sub" style="margin-top:4px">🌱 Skipped ${sk.length} wishlist item${sk.length===1?'':'s'}, ${money(sk.reduce((s,w)=>s+w.price,0))} kept</div>`:''}</div>`:''}
-   ${(()=>{const gl=groupLine(L,1);return gl?`<div class="card"><div class="l" style="font-size:13px;color:var(--muted)">By group</div><div style="font-size:14px;line-height:1.8;margin-top:4px">${gl}</div></div>`:''})()}
+   ${(()=>{const gl=groupLine(L,1);return gl?`<div class="card"><div class="l" style="font-size:13px;color:var(--muted)">By group</div><div style="margin-top:4px">${gl}</div></div>`:''})()}
    <div class="card"><div class="sumrow"><div><div class="l">Earned</div><div class="v pos">${money(T.i)}</div></div><div><div class="l">Saved</div><div class="v ${T.i-T.e<0?'neg':''}">${money(T.i-T.e)}</div></div></div></div>
    ${(()=>{const iv=invOutside(monthTx(mk));return on('inv')&&(iv.in||iv.out)?`<div class="card"><div class="lg"><span>📈</span><span class="n">Net invested${iv.out?` (put in ${money(iv.in)}, taken out ${money(iv.out)})`:''}</span><span style="font-weight:650">${money(iv.net)}</span></div>${iv.in?`<div class="sub">🔁 Regular ${money(iv.reg)} · ⚡ One-off ${money(iv.one)}</div>`:''}</div>`:''})()}
    <button class="btn" data-act="closedone" data-mk="${mk}">${st.every(x=>x.done)?`Close ${name}`:`Close ${name} anyway`}</button>
@@ -1431,7 +1432,7 @@ function vYear(){const y=UI.year||reviewYear(),D=yearData(y),T=D.T,saved=round2(
    <div class="sub" style="margin-top:6px">Biggest month: <b>${MONTH[hi]}</b> (${money(D.active[hi])})${lo>=0&&lo!==hi?` · lightest: <b>${MONTH[lo]}</b> (${money(D.active[lo])})`:''}</div></div>
   <div class="card"><div class="card-h"><h3>Where it went</h3></div><div class="ov-wrap">${donut(parts,T.e,'Spent',128)}${legend(parts,T.e)}</div>
    ${D.changes.length?`<div style="margin-top:12px;border-top:1px solid var(--line);padding-top:10px"><div class="sub" style="font-weight:650;margin-bottom:4px">Biggest changes from ${y-1}</div>${D.changes.map(x=>`<div class="lg"><span>${x.c?x.c.emoji:''}</span><span class="n">${esc(x.c?x.c.name:'Uncategorised')}</span><span class="${x.d>0?'neg':'pos'}" style="font-weight:650">${x.d>0?'+':'−'}${money(Math.abs(x.d))}</span></div>`).join('')}</div>`:''}</div>
-  ${(()=>{const gl=groupLine(yearTx(y),12);return gl?`<div class="card"><div class="card-h"><h3>By group</h3></div><div style="font-size:14px;line-height:1.8">${gl}</div></div>`:''})()}
+  ${(()=>{const gl=groupLine(yearTx(y),12);return gl?`<div class="card"><div class="card-h"><h3>By group</h3></div>${gl}</div>`:''})()}
   ${D.top.length?`<div class="card"><div class="card-h"><h3>Your regulars</h3></div>${D.top.map(h=>{const c=catById(h.cat);return`<div class="lg"><span>${c?c.emoji:'🧾'}</span><span class="n"><b style="font-weight:650">${esc(h.name)}</b> × ${h.n}</span><span style="font-weight:650">${money(h.v)}</span></div>`}).join('')}
    <div class="sub" style="margin-top:6px">${esc(D.top[0].name)} ${D.top[0].n} times, about ${money(D.top[0].v/D.top[0].n)} each.</div></div>`:''}
   ${D.big.length?`<div class="card"><div class="card-h"><h3>Biggest buys</h3></div><div class="list">${D.big.map(t=>txRow(t)).join('')}</div></div>`:''}
@@ -2665,8 +2666,10 @@ function groupCard(mk){if(!groupsOn())return'';const L=monthTx(mk),gt=groupTotal
    ${rows.map(r=>`<button class="catrow" data-act="grpopen" data-id="${r.g.id}" data-mk="${mk}"><span class="ic sm" style="background:${r.g.color}40">${esc(r.g.emoji||'🗂️')}</span><span class="m"><div style="display:flex;justify-content:space-between;gap:8px"><b style="font-size:14.5px;font-weight:650">${esc(r.g.name)}</b><span style="font-size:13.5px">${money(r.v)} <span class="sub">${Math.round(r.v/tot*100)}%</span></span></div>
     <div class="bar" style="height:7px"><i style="width:${(r.v/tot*100).toFixed(1)}%;background:${r.g.color}"></i></div>${+r.g.budget>0?`<div class="sub" style="font-size:12.5px;margin-top:4px">Budget ${money(r.g.budget)} · ${r.v>r.g.budget?`<span class="neg">${money(r.v-r.g.budget)} over</span>`:`${money(r.g.budget-r.v)} left`}</div>`:''}</span></button>`).join('')}</div>`}
 /* one line for month-end close and year in review */
-function groupLine(L,perMonths){if(!groupsOn())return'';const gt=groupTotals(L);const parts=GRP().filter(g=>gt[g.id]).map(g=>`${g.emoji||''} ${esc(g.name)} <b>${money(gt[g.id])}</b>${perMonths===1&&+g.budget>0?` <span class="sub">of ${money(g.budget)}</span>`:''}`);
-  if(gt[''])parts.push(`No group <b>${money(gt[''])}</b>`);return parts.length?parts.join(' · '):''}
+function groupLine(L,perMonths){if(!groupsOn())return'';const gt=groupTotals(L),tot=Object.values(gt).reduce((s,v)=>s+v,0);if(!tot)return'';
+  const line=(em,name,v,extra)=>`<div class="lg" style="align-items:center;padding:5px 0"><span style="width:22px;text-align:center">${em}</span><span class="n">${esc(name)}${extra?`<div class="sub" style="font-size:12px">${extra}</div>`:''}</span><span style="text-align:right"><b>${money(v)}</b><div class="sub" style="font-size:12px">${Math.round(v/tot*100)}%</div></span></div>`;
+  const rows=GRP().filter(g=>gt[g.id]).map(g=>line(esc(g.emoji||'🗂️'),g.name,gt[g.id],perMonths===1&&+g.budget>0?(gt[g.id]>g.budget?`<span class="neg">${money(gt[g.id]-g.budget)} over</span> its ${money(g.budget)} budget`:`${money(g.budget-gt[g.id])} left of ${money(g.budget)}`):''));
+  if(gt[''])rows.push(line('▫️','No group',gt['']));return rows.join('')}
 /* group sheet: its categories this month */
 function openGroup(id,mk){const g=id?grpById(id):{id:'',name:'No group',emoji:'▫️',color:'#C9BFB3'};if(id&&!g)return;const L=monthTx(mk).filter(t=>t.type==='expense'&&!isAdj(t)&&!isPayFirst(t.categoryId)&&(catGroup(t.categoryId)?.id||'')===(g.id||''));
   const by={};for(const t of L)by[t.categoryId]=round2((by[t.categoryId]||0)+t.amount);const tot=round2(L.reduce((s,t)=>s+t.amount,0));
