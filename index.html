@@ -181,9 +181,10 @@ body.shielded::after{content:'';position:fixed;inset:0;z-index:9998;background:v
 <div id="toast" role="status"></div>
 <script>
 'use strict';
-const APP_VERSION='52';
+const APP_VERSION='53';
 /* what changed in each version, newest first. f = the feature an item belongs to (hidden when that feature is off) */
 const CHANGES=[
+ {v:53,d:'1 Jan 2027',items:[{t:'Accounts tab: investments now count at their current value, so your total matches Stats and the Net Worth Tracker. Each investment shows what you put in underneath.'}]},
  {v:52,d:'1 Jan 2027',items:[{t:'Update current values explains what the values are used for and how the date works.',f:'inv'}]},
  {v:51,d:'1 Jan 2027',items:[{t:'Investments now sync to your Net Worth Tracker at their current value (your latest value plus anything added since), not the amount put in.',f:'sync'},{t:'Net worth chart: investments count money added after your last value update.',f:'nw'}]},
  {v:50,d:'31 Dec 2026',items:[{t:'Update balance now logs the difference as a Modified Bal. entry on that date, so you can see each update in Transactions. These entries don’t count as income or spending.'}]},
@@ -441,13 +442,13 @@ function vStats(){const mk=UI.stMonth,L=monthTx(mk),T=totals(L),cmp=compareMonth
   ${on('close')?`<button class="btn ghost" data-act="closeopen" data-mk="" style="margin-bottom:10px">🗓️ Month-end close</button>`:''}
   ${on('year')?`<button class="btn ghost" data-act="yearopen" data-y="" style="margin-bottom:10px">📅 Year in review</button>`:''}
   ${on('tags')?`<button class="btn ghost" data-act="tagspage">🏷️ Spending by tag (trips and events)</button>`:''}`}
-function vAcc(){const bal=balances(),L=accList(),act=L.filter(a=>!a.archived),arch=L.filter(a=>a.archived);
+function vAcc(){const bal=worths(),L=accList(),act=L.filter(a=>!a.archived),arch=L.filter(a=>a.archived);
   const total=round2(act.reduce((s,a)=>s+(bal[a.id]||0),0));
-  const row=a=>`<button class="lrow" data-act="accview" data-id="${a.id}"><span class="ic sm" style="background:#FFF0D6">${a.emoji}</span><span>${esc(a.name)}<small>${isTracked(a)&&adjList(a.id).length?'Updated '+shortDate(adjList(a.id)[0].date.slice(0,10)):a.type==='card'&&on('cards')&&cardInfo(a)?esc(cardRowSub(a)):(ACC_TYPES[a.type]?.label||'Other')}</small></span><b class="${bal[a.id]<0?'neg':''}">${money(bal[a.id]||0)}</b></button>`;
+  const row=a=>`<button class="lrow" data-act="accview" data-id="${a.id}"><span class="ic sm" style="background:#FFF0D6">${a.emoji}</span><span>${esc(a.name)}<small>${a.type==='investment'&&invValAt(a,today10())!=null?`Value · invested ${money(balances()[a.id]||0)}`:isTracked(a)&&adjList(a.id).length?'Updated '+shortDate(adjList(a.id)[0].date.slice(0,10)):a.type==='card'&&on('cards')&&cardInfo(a)?esc(cardRowSub(a)):(ACC_TYPES[a.type]?.label||'Other')}</small></span><b class="${bal[a.id]<0?'neg':''}">${money(bal[a.id]||0)}</b></button>`;
   let groups='';for(const k of Object.keys(ACC_TYPES)){const g=act.filter(a=>a.type===k);if(!g.length)continue;
     groups+=`<div class="dh"><span>${ACC_TYPES[k].label}</span><span>${money(g.reduce((s,a)=>s+(bal[a.id]||0),0))}</span></div><div class="card list">${g.map(row).join('')}</div>`}
   return`<div class="top"><h1>Accounts</h1><button class="iconbtn" data-act="settings" aria-label="Settings">⚙️</button></div>
-  <div class="card"><div class="sub">Total balance</div><div class="big ${total<0?'neg':''}">${money(total)}</div><div class="sub">Across ${act.length} active account${act.length===1?'':'s'}</div>${act.length&&on('checkin')?`<button class="btn ghost sm" style="margin-top:12px" data-act="ckopen">🧾 Check balances${CK().last?` · last ${relDays(CK().last)}`:''}</button>`:''}</div>
+  <div class="card"><div class="sub">Total balance</div><div class="big ${total<0?'neg':''}">${money(total)}</div><div class="sub">Across ${act.length} active account${act.length===1?'':'s'}${act.some(a=>a.type==='investment'&&invValAt(a,today10())!=null)?' · investments at their value':''}</div>${act.length&&on('checkin')?`<button class="btn ghost sm" style="margin-top:12px" data-act="ckopen">🧾 Check balances${CK().last?` · last ${relDays(CK().last)}`:''}</button>`:''}</div>
   ${invHomeCard()}
   ${S.accounts.length>1?`<div class="sortrow"><span class="sub">Order</span><div class="seg sm"><button class="${S.settings.accSort==='custom'?'':'on'}" data-act="accsort" data-v="alpha">A–Z</button><button class="${S.settings.accSort==='custom'?'on':''}" data-act="accsort" data-v="custom">Custom</button></div><button class="link" data-act="accarrange">Arrange</button></div>`:''}
   ${groups||'<div class="empty">No accounts yet.</div>'}
@@ -562,8 +563,8 @@ function saveTx(){const err=m=>{$('#f-err').textContent=m};
   if(!F.id&&t.type==='income'&&isSalaryCat(t.categoryId)&&on('payday')&&PP().items.length&&t.date.startsWith(curMonth())&&!PP().ran[curMonth()])setTimeout(()=>openPayRun(t.id),700);toast(omsg||wmsg||bmsg||rmsg||(F.id?'Saved':'Added'));if(ciBack)setTimeout(()=>{openCheckin(null,true);ckCompare()},300)}
 
 /* ---------- accounts ---------- */
-function openAccView(id){const a=accById(id);if(!a)return;const bal=balances()[id]||0;const L=S.txns.filter(t=>t.accountId===id||t.toAccountId===id);
-  openSheet(head(`${a.emoji} ${esc(a.name)}`)+`<div class="card" style="margin-top:0"><div class="sub">Balance</div><div class="big ${bal<0?'neg':''}">${money(bal)}</div><div class="sub">${ACC_TYPES[a.type]?.label||'Other'}${a.archived?' · Archived':''} · ${L.length} transaction${L.length===1?'':'s'}</div></div>
+function openAccView(id){const a=accById(id);if(!a)return;const inv=balances()[id]||0,iv=a.type==='investment'?invValAt(a,today10()):null,bal=iv!=null?iv:inv;const L=S.txns.filter(t=>t.accountId===id||t.toAccountId===id);
+  openSheet(head(`${a.emoji} ${esc(a.name)}`)+`<div class="card" style="margin-top:0"><div class="sub">${iv!=null?'Value':'Balance'}</div><div class="big ${bal<0?'neg':''}">${money(bal)}</div><div class="sub">${iv!=null?`Invested ${money(inv)} · ${bal-inv<0?'−':'+'}${money(Math.abs(bal-inv))} · `:''}${ACC_TYPES[a.type]?.label||'Other'}${a.archived?' · Archived':''} · ${L.length} transaction${L.length===1?'':'s'}</div></div>
   ${isTracked(a)?(()=>{const A=adjList(id);return`<button class="btn sm" style="margin:0 0 12px" data-act="tbopen" data-id="${id}">📝 Update balance${A.length?` · last ${shortDate(A[0].date.slice(0,10))}`:''}</button>`})():''}
   ${cardPanel(a)}${on('checkin')&&!isTracked(a)?`<button class="btn ghost sm" style="margin:0 0 12px" data-act="ckone" data-id="${id}">🧾 Check balance · ${esc(ckLine(a))}</button>`:''}
   <div class="row2"><button class="btn ghost sm" data-act="accedit" data-id="${id}">Edit account</button><button class="btn ghost sm" data-act="accseeall" data-id="${id}">See all</button></div>
@@ -813,6 +814,8 @@ function syncMonths(){const sy=SY(),from=sy.layout?.syncFrom||curMonth(),out=[];
 /* an investment account's worth on a day: its latest entered value on or before that day, plus money moved in or out since; no value yet: null */
 function invValAt(a,end){const lv=(a.vals||[]).filter(v=>v.d<=end).pop();if(!lv)return null;let n=lv.v;
   for(const t of S.txns){const d=t.date.slice(0,10);if(d<=lv.d||d>end)continue;if(t.type==='expense'&&t.accountId===a.id)n-=t.amount;else if(t.type==='income'&&t.accountId===a.id)n+=t.amount;else if(mv(t.type)){if(t.accountId===a.id)n-=t.amount;if(t.toAccountId===a.id)n+=t.amount}}return round2(n)}
+/* what an account is worth today: investments at their value (when one has been entered), everything else its balance */
+function worths(){const b=balances(),t=today10();for(const a of S.accounts)if(a.type==='investment'){const v=invValAt(a,t);if(v!=null)b[a.id]=v}return b}
 function endBalances(mk){const end=shiftMonth(mk,1)+'-01';const b={};for(const a of S.accounts)b[a.id]=a.opening||0;
   for(const t of S.txns){if(t.date>=end)continue;if(t.type==='expense')b[t.accountId]-=t.amount;else if(t.type==='income')b[t.accountId]+=t.amount;else{b[t.accountId]-=t.amount;b[t.toAccountId]=(b[t.toAccountId]||0)+t.amount}}
   /* investments go to the Net Worth Tracker at their value, not what was put in */
@@ -2437,7 +2440,7 @@ document.addEventListener('input',onField);document.addEventListener('change',on
 
 /* ===================== savings goals ===================== */
 const goalById=id=>S.goals.find(g=>g.id===id);
-function goalSaved(g){if(g.mode==='acc'){const b=balances();return round2((g.accs||[]).reduce((s,id)=>{const a=accById(id);if(!a)return s;const lv=isPort(a)?lastVal(a):null;return s+(lv?lv.v:(b[id]||0))},0))}
+function goalSaved(g){if(g.mode==='acc'){const b=balances();return round2((g.accs||[]).reduce((s,id)=>{const a=accById(id);if(!a)return s;const iv=a.type==='investment'?invValAt(a,today10()):null;return s+(iv!=null?iv:(b[id]||0))},0))}
   return round2((g.adds||[]).reduce((s,x)=>s+x.v,0))}
 const monthsLeft=by=>{if(!by)return null;const[y,m]=by.split('-').map(Number),n=new Date();return(y-n.getFullYear())*12+(m-(n.getMonth()+1))+1};
 function goalInfo(g){const saved=goalSaved(g),left=round2(Math.max(0,(+g.target||0)-saved)),pct=g.target>0?Math.max(0,Math.min(1,saved/g.target)):0,ml=monthsLeft(g.by);
