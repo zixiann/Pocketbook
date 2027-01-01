@@ -181,9 +181,10 @@ body.shielded::after{content:'';position:fixed;inset:0;z-index:9998;background:v
 <div id="toast" role="status"></div>
 <script>
 'use strict';
-const APP_VERSION='55';
+const APP_VERSION='56';
 /* what changed in each version, newest first. f = the feature an item belongs to (hidden when that feature is off) */
 const CHANGES=[
+ {v:56,d:'1 Jan 2027',items:[{t:'By group rows are more compact: name, share and amount on one line.',f:'groups'}]},
  {v:55,d:'1 Jan 2027',items:[{t:'Month-end close and Year in review: each group now has its own line, with its share and budget left.',f:'groups'}]},
  {v:54,d:'1 Jan 2027',items:[{t:'Category groups: Thanksgiving, Essentials, Lifestyle and Future, copied from your Budget Tracker. See totals by group on Stats, in Month-end close and Year in review.',f:'groups'},{t:'Group budgets: give a whole group one monthly amount, e.g. Lifestyle, that all its categories share (Settings → Category groups).',f:'groups'}]},
  {v:53,d:'1 Jan 2027',items:[{t:'Accounts tab: investments now count at their current value, so your total matches Stats and the Net Worth Tracker. Each investment shows what you put in underneath.'}]},
@@ -2667,7 +2668,7 @@ function groupCard(mk){if(!groupsOn())return'';const L=monthTx(mk),gt=groupTotal
     <div class="bar" style="height:7px"><i style="width:${(r.v/tot*100).toFixed(1)}%;background:${r.g.color}"></i></div>${+r.g.budget>0?`<div class="sub" style="font-size:12.5px;margin-top:4px">Budget ${money(r.g.budget)} · ${r.v>r.g.budget?`<span class="neg">${money(r.v-r.g.budget)} over</span>`:`${money(r.g.budget-r.v)} left`}</div>`:''}</span></button>`).join('')}</div>`}
 /* one line for month-end close and year in review */
 function groupLine(L,perMonths){if(!groupsOn())return'';const gt=groupTotals(L),tot=Object.values(gt).reduce((s,v)=>s+v,0);if(!tot)return'';
-  const line=(em,name,v,extra)=>`<div class="lg" style="align-items:center;padding:5px 0"><span style="width:22px;text-align:center">${em}</span><span class="n">${esc(name)}${extra?`<div class="sub" style="font-size:12px">${extra}</div>`:''}</span><span style="text-align:right"><b>${money(v)}</b><div class="sub" style="font-size:12px">${Math.round(v/tot*100)}%</div></span></div>`;
+  const line=(em,name,v,extra)=>`<div class="lg" style="align-items:${extra?'flex-start':'center'};padding:3px 0"><span style="width:22px;text-align:center">${em}</span><span class="n">${esc(name)}${extra?`<div class="sub" style="font-size:12px">${extra}</div>`:''}</span><span style="white-space:nowrap"><span class="sub" style="font-size:12.5px;margin-right:8px">${Math.round(v/tot*100)}%</span><b>${money(v)}</b></span></div>`;
   const rows=GRP().filter(g=>gt[g.id]).map(g=>line(esc(g.emoji||'🗂️'),g.name,gt[g.id],perMonths===1&&+g.budget>0?(gt[g.id]>g.budget?`<span class="neg">${money(gt[g.id]-g.budget)} over</span> its ${money(g.budget)} budget`:`${money(g.budget-gt[g.id])} left of ${money(g.budget)}`):''));
   if(gt[''])rows.push(line('▫️','No group',gt['']));return rows.join('')}
 /* group sheet: its categories this month */
