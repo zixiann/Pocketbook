@@ -181,9 +181,10 @@ body.shielded::after{content:'';position:fixed;inset:0;z-index:9998;background:v
 <div id="toast" role="status"></div>
 <script>
 'use strict';
-const APP_VERSION='56';
+const APP_VERSION='57';
 /* what changed in each version, newest first. f = the feature an item belongs to (hidden when that feature is off) */
 const CHANGES=[
+ {v:57,d:'1 Jan 2027',items:[{t:'Savings goals are sorted by end date, soonest first. Goals without a date come next, and reached goals go last.',f:'goals'},{t:'New goals show how much to put aside each month while you fill them in, before you save.',f:'goals'}]},
  {v:56,d:'1 Jan 2027',items:[{t:'By group rows are more compact: name, share and amount on one line.',f:'groups'}]},
  {v:55,d:'1 Jan 2027',items:[{t:'Month-end close and Year in review: each group now has its own line, with its share and budget left.',f:'groups'}]},
  {v:54,d:'1 Jan 2027',items:[{t:'Category groups: Thanksgiving, Essentials, Lifestyle and Future, copied from your Budget Tracker. See totals by group on Stats, in Month-end close and Year in review.',f:'groups'},{t:'Group budgets: give a whole group one monthly amount, e.g. Lifestyle, that all its categories share (Settings → Category groups).',f:'groups'}]},
@@ -2400,8 +2401,8 @@ document.addEventListener('click',e=>{const el=e.target.closest('[data-act]');if
 const onField=e=>{const el=e.target;
   if(el.dataset&&el.dataset.ge!==undefined&&GE){const g=GE.groups[+el.dataset.ge];if(g)g[el.dataset.k]=el.value;return}
   if(el.dataset&&el.dataset.gec&&GE){GE.cats[el.dataset.gec]=el.value;return}
-  if(el.dataset&&el.dataset.gf!==undefined&&GF){GF[el.dataset.gf]=el.value;return}
-  if(el.dataset&&el.dataset.gfacc&&GF&&e.type==='change'){const id=el.dataset.gfacc;GF.accs=(GF.accs||[]).filter(x=>x!==id);if(el.checked)GF.accs.push(id);return}
+  if(el.dataset&&el.dataset.gf!==undefined&&GF){GF[el.dataset.gf]=el.value;drawGoalEst();return}
+  if(el.dataset&&el.dataset.gfacc&&GF&&e.type==='change'){const id=el.dataset.gfacc;GF.accs=(GF.accs||[]).filter(x=>x!==id);if(el.checked)GF.accs.push(id);drawGoalEst();return}
   if(el.dataset&&el.dataset.pe&&PE){PE[el.dataset.pe]=el.value;return}
   if(el.dataset&&el.dataset.pei!==undefined&&PE){const it=PE.items[+el.dataset.pei];if(it){it[el.dataset.k]=el.value;if(el.dataset.k==='mode'&&e.type==='change')drawPayPlan()}return}
   if(el.dataset&&el.dataset.pr&&PR){PR.from=el.value;if(e.type==='change')drawPayRun();return}
@@ -2466,14 +2467,21 @@ const monthsLeft=by=>{if(!by)return null;const[y,m]=by.split('-').map(Number),n=
 function goalInfo(g){const saved=goalSaved(g),left=round2(Math.max(0,(+g.target||0)-saved)),pct=g.target>0?Math.max(0,Math.min(1,saved/g.target)):0,ml=monthsLeft(g.by);
   return{saved,left,pct,ml,perMo:ml&&ml>0&&left>0?round2(left/ml):null,late:ml!=null&&ml<=0&&left>0,done:g.target>0&&left<=0}}
 const monLabel=by=>{if(!by)return'';const[y,m]=by.split('-').map(Number);return`${MON[m-1]} ${y}`};
+// soonest end date first, then goals without a date, then reached goals (ties keep the order they were added)
+function sortGoals(L){return L.map(g=>({g,k:(goalInfo(g).done?'2':g.by?'0':'1')+(g.by||'')})).sort((a,b)=>a.k<b.k?-1:a.k>b.k?1:0).map(x=>x.g)}
+const goalTarget=()=>round2(parseFloat(String(GF.targetStr).replace(/[^0-9.]/g,''))||0);
+function goalEst(){const t=goalTarget();if(!(t>0))return'';if(!GF.id&&!GF.by&&!(GF.accs||[]).length&&!(GF.adds||[]).length)return'';
+  const I=goalInfo({...GF,target:t}),n=I.ml;
+  return`${money(I.saved)} saved so far${I.done?', so this goal is already reached':I.perMo?`, about ${money(I.perMo)} a month to reach it by ${monLabel(GF.by)} (${n} month${n===1?'':'s'}, counting this one)`:I.late?`. ${monLabel(GF.by)} has already passed`:'. Pick a month under By to see how much to put aside each month'}.`}
+function drawGoalEst(){const e=$('#gf-est');if(e)e.textContent=goalEst()}
 function goalRow(g){const I=goalInfo(g);
   return`<button class="catrow" data-act="goalopen" data-id="${g.id}"><span class="ic sm" style="background:#FFF0D6">${esc(g.emoji||'🎯')}</span><span class="m"><div style="display:flex;justify-content:space-between;gap:8px"><b style="font-size:14.5px;font-weight:650">${esc(g.name)}</b><span style="font-size:13.5px;white-space:nowrap">${I.done?'<span class="pos">Reached 🎉</span>':`${money(I.left)} to go`}</span></div>
    <div class="bar" style="height:7px"><i style="width:${(I.pct*100).toFixed(1)}%;background:${I.done?'var(--inc)':'var(--accent)'}"></i></div>
    <div class="sub" style="font-size:12.5px;margin-top:4px">${money(I.saved)} of ${money(g.target)}${g.by?` · by ${monLabel(g.by)}`:''}${I.perMo?` · ${money(I.perMo)} a month`:''}${I.late?' · past its date':''}</div></span></button>`}
 function goalsHomeCard(){const L=S.goals.filter(g=>!g.archived);
   if(!L.length)return`<div class="card"><div class="card-h"><h3>🎯 Savings goals</h3></div><div class="sub" style="line-height:1.5">Saving for a trip, a laptop or an emergency fund? Set a target and see how much to put aside each month.</div><button class="btn ghost sm" style="margin-top:12px" data-act="goalnew">＋ Add a goal</button></div>`;
-  return`<div class="card"><div class="card-h"><h3>🎯 Savings goals</h3><button class="link" data-act="tab" data-tab="goals">View all</button></div>${L.filter(g=>!goalInfo(g).done).concat(L.filter(g=>goalInfo(g).done)).slice(0,3).map(goalRow).join('')}</div>`}
-function vGoals(){const L=S.goals.filter(g=>!g.archived),A=S.goals.filter(g=>g.archived);const per=round2(L.reduce((s,g)=>s+(goalInfo(g).perMo||0),0));
+  return`<div class="card"><div class="card-h"><h3>🎯 Savings goals</h3><button class="link" data-act="tab" data-tab="goals">View all</button></div>${sortGoals(L).slice(0,3).map(goalRow).join('')}</div>`}
+function vGoals(){const L=sortGoals(S.goals.filter(g=>!g.archived)),A=S.goals.filter(g=>g.archived);const per=round2(L.reduce((s,g)=>s+(goalInfo(g).perMo||0),0));
   return`<button class="link" data-act="hometab" data-v="budget" style="padding:4px 0;margin-top:2px">‹ Home</button><div class="top"><div><h1 style="margin-top:0">Savings goals</h1>${per?`<div class="sub">About ${money(per)} a month to stay on track</div>`:''}</div></div>
   ${L.length?`<div class="card">${L.map(goalRow).join('')}</div>`:'<div class="empty">No goals yet.</div>'}
   <button class="btn" data-act="goalnew">＋ Add a goal</button>
@@ -2482,7 +2490,7 @@ function vGoals(){const L=S.goals.filter(g=>!g.archived),A=S.goals.filter(g=>g.a
 let GF=null;
 function openGoal(id){const g=id?goalById(id):{name:'',emoji:'🎯',target:'',by:'',mode:'acc',accs:[],adds:[]};if(!g)return;GF=JSON.parse(JSON.stringify(g));GF.targetStr=GF.target===''?'':String(GF.target);
   openSheet(head(id?'Edit goal':'New goal')+'<div class="body"></div>','goalsheet');drawGoal()}
-function drawGoal(){const b=$('.goalsheet .body');if(!b)return;const accs=accList().filter(a=>!a.archived&&a.type!=='card'),I=GF.id?goalInfo({...GF,target:+GF.targetStr||0}):null;
+function drawGoal(){const b=$('.goalsheet .body');if(!b)return;const accs=accList().filter(a=>!a.archived&&a.type!=='card');
   b.innerHTML=`<div style="display:grid;grid-template-columns:72px 1fr;gap:10px"><div><label class="f">Icon</label><input class="in" data-gf="emoji" value="${esc(GF.emoji||'')}" maxlength="4" style="text-align:center;font-size:20px"></div><div><label class="f">Name</label><input class="in" data-gf="name" value="${esc(GF.name)}" autocomplete="off"></div></div>
   <label class="f">Target</label><input class="in" data-gf="targetStr" inputmode="decimal" value="${esc(GF.targetStr)}" placeholder="0.00">
   <label class="f">By <span class="opt">(optional)</span></label><input class="in" type="month" data-gf="by" value="${esc(GF.by||'')}">
@@ -2490,7 +2498,7 @@ function drawGoal(){const b=$('.goalsheet .body');if(!b)return;const accs=accLis
   ${GF.mode==='acc'?`<p class="hint">Pick the accounts this money sits in. Progress follows their balance (an investment account uses its latest value).</p><div class="card list" style="margin-top:6px">${accs.map(a=>`<label class="lrow" style="cursor:pointer"><span class="ic sm" style="background:#FFF0D6">${a.emoji}</span><span>${esc(a.name)}</span><input type="checkbox" data-gfacc="${a.id}" ${(GF.accs||[]).includes(a.id)?'checked':''} style="width:22px;height:22px;accent-color:var(--accent-d)"></label>`).join('')||'<div class="empty">No accounts yet.</div>'}</div>`
   :`<p class="hint">Add money to the goal whenever you put some aside.</p><div style="display:grid;grid-template-columns:1fr auto;gap:8px;align-items:end"><input class="in" id="gf-add" inputmode="decimal" placeholder="0.00"><button class="btn sm" style="margin:0;width:auto;padding:12px 16px" data-act="gfadd">＋ Add</button></div>
    ${(GF.adds||[]).length?`<div class="card list" style="margin-top:10px">${[...GF.adds].reverse().map(x=>`<div class="lrow"><span>${money(x.v)}<small>${dayLabel(x.d)}</small></span><button class="mini" data-act="gfadddel" data-v="${esc(x.id)}" aria-label="Remove">✕</button></div>`).join('')}</div>`:''}`}
-  ${I?`<p class="hint">${money(I.saved)} saved so far${I.perMo?`, about ${money(I.perMo)} a month to reach it by ${monLabel(GF.by)}`:''}.</p>`:''}
+  <p class="hint" id="gf-est">${goalEst()}</p>
   <div class="err" id="gf-err"></div><button class="btn" data-act="gfsave">${GF.id?'Save changes':'Save goal'}</button>
   ${GF.id?`<button class="btn ghost" data-act="gfarch">${GF.archived?'Move back to goals':'Archive'}</button><button class="btn danger" data-act="gfdel">Delete goal</button>`:''}`}
 function saveGoal(){const err=m=>{$('#gf-err').textContent=m},t=round2(parseFloat(String(GF.targetStr).replace(/[^0-9.]/g,'')));
